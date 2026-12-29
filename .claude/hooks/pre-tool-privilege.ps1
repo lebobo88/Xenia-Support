@@ -76,13 +76,15 @@ $actionWord = if ($isMonetary) { $Matches[1].ToLower() } else { '' }
 
 # Rule 1: caller allow-list.
 $allowedAgents = @('iris', 'intake-router', 'soteria', 'retention-success', 'hermes', 'escalation-handoff', 'plutus', 'billing-account')
-if (-not $agentSlug -or $allowedAgents -cnotcontains $agentSlug) {
+# IndexOf is ordinal; -ccontains is culture-aware and ignores e.g. U+00AD.
+if ([Array]::IndexOf($allowedAgents, $agentSlug) -lt 0) {
     emit_block 'AGENT_NOT_ALLOWED' 'no verified caller identity on the allow-list'
 }
 
 # Defense in depth, matching server.py.
 $responders = @('hermes', 'escalation-handoff')
-if ($isCapabilityTool -and $responders -cnotcontains $agentSlug) {
+$isResponder = [Array]::IndexOf($responders, $agentSlug) -ge 0
+if ($isCapabilityTool -and -not $isResponder) {
     emit_block 'CAPABILITY_NOT_PERMITTED' 'this caller may not use capability tools'
 }
 
@@ -90,7 +92,7 @@ if ($isCapabilityTool -and $responders -cnotcontains $agentSlug) {
 # Rule 2: monetary / irreversible actions require Article V approval.
 # ---------------------------------------------------------------------------
 if ($isMonetary) {
-    if ($responders -cnotcontains $agentSlug) {
+    if (-not $isResponder) {
         emit_block 'NOT_HERMES' 'monetary action from a caller that may not carry it'
     }
 

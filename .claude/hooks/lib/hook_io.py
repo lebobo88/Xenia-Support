@@ -28,11 +28,12 @@ def _text(value):
 
 
 def _identity(value):
-    """agent_type, trimmed and lowercased, minus exactly one 'xenia:' prefix.
+    """agent_type as sent, minus exactly one 'xenia:' prefix.
 
-    Any other prefix stays in place, so the exact allow-list match rejects it.
+    No trimming or case-folding. Anything else stays in place, so the exact
+    allow-list match rejects it.
     """
-    name = _text(value).strip().lower()
+    name = _text(value)
     return name[len(PLUGIN_PREFIX):] if name.startswith(PLUGIN_PREFIX) else name
 
 

@@ -148,10 +148,11 @@ SubagentStart:
 >
 > For subagents shipped by a [plugin](https://code.claude.com/docs/en/plugins/overview.md), the agent type is the plugin-scoped identifier such as `my-plugin:reviewer`, not the bare frontmatter name.
 
-**Disposition (b): documented and namespaced.** The hook lowercases and trims
-`agent_type`, strips exactly one `xenia:` prefix, and requires an exact
-allow-list match. Any other prefix is rejected. A bare name (a custom,
-non-plugin subagent, or `--agent`) is matched as is. `agent_id` is not read.
+**Disposition (b): documented and namespaced.** The hook takes `agent_type`
+exactly as sent (no trimming or case-folding), strips exactly one `xenia:`
+prefix, and requires an exact, case-sensitive allow-list match. Any other
+prefix is rejected. A bare name (a custom, non-plugin subagent, or `--agent`)
+is matched the same way. `agent_id` is not read.
 
 Consequences:
 

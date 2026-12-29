@@ -51,10 +51,19 @@ def test_unrelated_names_pass_without_mint(hook, name):
 
 
 @pytest.mark.parametrize("agent", [
-    "hermes", "xenia:hermes", " Xenia:Hermes ", "escalation-handoff", "xenia:escalation-handoff"])
+    "hermes", "xenia:hermes", "escalation-handoff", "xenia:escalation-handoff"])
 def test_identity_accepted(hook, agent):
     allowed_output(hook.run(SEND, agent=agent))
-    assert hook.mints()[0]["agent"] == agent.strip().lower().replace("xenia:", "")
+    assert hook.mints()[0]["agent"] == agent.replace("xenia:", "")
+
+
+# No trimming or case-folding: only the exact string is trusted.
+@pytest.mark.parametrize("agent", [
+    " hermes", "hermes ", "Hermes", "HERMES", "hermes\n", "hermes\u00ad",
+    " xenia:hermes", "xenia:hermes ", "Xenia:hermes", "xenia:Hermes", "XENIA:HERMES",
+    "xenia: hermes", "xenia:hermes\n", " Xenia:Hermes "])
+def test_identity_must_be_exact(hook, agent):
+    assert_blocked(hook, hook.run(SEND, agent=agent))
 
 
 @pytest.mark.parametrize("agent", [
