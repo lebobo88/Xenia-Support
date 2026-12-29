@@ -1,0 +1,55 @@
+# hook_io.sh - stdin/stdout contract for Xenia PreToolUse hooks. Source it.
+#
+#   read_hook_input             read all of stdin once; sets HOOK_TOOL_NAME,
+#                               HOOK_TOOL_INPUT (JSON object), HOOK_SESSION_ID,
+#                               HOOK_EVENT_NAME, HOOK_IDENTITY, HOOK_TICKET_ID
+#   emit_block CODE REASON      reason to stderr, exit 2
+#   emit_allow_updated JSON     one stdout JSON object, exit 0
+#
+# Audit and log lines go to stderr only. Temp files live in $HOOK_TMP.
+
+_hook_lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd) || exit 2
+HOOK_TMP=$(mktemp -d 2>/dev/null) || { printf 'WS-AUTH-HOOK: MKTEMP_FAILED\n' >&2; exit 2; }
+
+# Remove temp files; any exit status other than 0 or 2 becomes a block.
+_hook_cleanup() {
+    local rc=$?
+    rm -f "$HOOK_TMP"/* 2>/dev/null
+    rmdir "$HOOK_TMP" 2>/dev/null
+    [ "$rc" -eq 0 ] && exit 0
+    exit 2
+}
+trap _hook_cleanup EXIT
+
+iso_ts() { date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || printf 'UNKNOWN'; }
+audit() { printf '%s | decision=%s\n' "$(iso_ts)" "$1" >&2; }
+
+emit_block() {
+    printf 'WS-AUTH-HOOK: %s: %s\n' "$1" "$2" >&2
+    audit "BLOCK_$1"
+    exit 2
+}
+
+emit_allow_updated() {
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":%s}}\n' "$1"
+    exit 0
+}
+
+read_hook_input() {
+    python3 -I "$_hook_lib/hook_io.py" parse >"$HOOK_TMP/fields" 2>/dev/null \
+        || emit_block 'BAD_STDIN' 'hook input is not a usable JSON object'
+    {
+        IFS= read -r -d '' HOOK_TOOL_NAME &&
+        IFS= read -r -d '' HOOK_SESSION_ID &&
+        IFS= read -r -d '' HOOK_EVENT_NAME &&
+        IFS= read -r -d '' HOOK_IDENTITY &&
+        IFS= read -r -d '' HOOK_TOOL_INPUT &&
+        IFS= read -r -d '' HOOK_TICKET_ID
+    } <"$HOOK_TMP/fields" || emit_block 'BAD_STDIN' 'hook input could not be read'
+}
+
+# merge_capability_token TOOL_INPUT_JSON TOKEN_JSON -> updatedInput on stdout.
+# Data travels on stdin, never argv.
+merge_capability_token() {
+    printf '%s\0%s' "$1" "$2" | python3 -I "$_hook_lib/hook_io.py" merge 2>/dev/null
+}
