@@ -119,7 +119,9 @@ the privilege rules:
      rejected if it holds a C0 control other than TAB, LF or CR, DEL, a C1
      control (U+0080 to U+009F, including NEL U+0085), a surrogate, U+FFFE,
      U+FFFF, or a BOM (U+FEFF) anywhere but the start of the file. Invalid
-     UTF-8 also rejects it. Source:
+     UTF-8 also rejects it. In JSON, every decoded key and string value, at any
+     depth, is checked the same way, so an escape such as `\u0000` or a lone
+     `\ud800` rejects the file; `\t`, `\n` and `\r` are allowed. Source:
      [YAML 1.2.2, character set](https://yaml.org/spec/1.2.2/#51-character-set);
      rejecting NEL is stricter than the spec.
    - **Match**: `status` is exactly `approved`; `ticket_id` equals the

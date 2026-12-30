@@ -130,6 +130,19 @@ APPROVALS.update({
         "bom-mid-file": ', "note": "a\ufeffb"}',
     }.items()
 })
+# JSON escapes are plain ASCII in the file and only turn forbidden once decoded.
+APPROVALS.update({
+    "chars-json-escaped-" + name: (call("your refund"),
+                                   {"APPROVAL-1.json": jsn()[:-1] + tail}, code)
+    for name, tail, code in (
+        ("nul", r', "note": "a\u0000b"}', 2),
+        ("c1", r', "note": "a\u0085b"}', 2),
+        ("lone-surrogate", r', "note": "a\ud800b"}', 2),
+        ("bom", r', "note": "a\ufeffb"}', 2),
+        ("nul-in-key", r', "meta": [{"a\u0000b": 1}]}', 2),
+        ("tab", r', "note": "a\tb\nc\rd"}', 0),
+    )
+})
 APPROVALS.update({
     "chars-invalid-utf8": (call("your refund"),
                            {"APPROVAL-1.yaml": yml().encode() + b"# a\xffb\n"}, 2),

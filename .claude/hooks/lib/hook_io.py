@@ -132,6 +132,11 @@ _YAML_UNSUPPORTED_PLAIN = re.compile(r"""^(?:[\[\]{}&*!|>'"%@`,]|[-?:](?:[ \t]|$
 _FORBIDDEN_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufeff\ufffe\uffff]")
 
 
+def _reject_forbidden(text):
+    if _FORBIDDEN_CHARS.search(text):
+        raise ValueError("forbidden character")
+
+
 def _flat_yaml(text):
     """Flat `key: value` lines, comments and blank lines. Anything else, or a
     repeated key in any quoting, rejects the whole file.
@@ -169,10 +174,11 @@ def _approved_action(path, ticket_id):
     try:
         with open(path, encoding="utf-8-sig") as handle:
             text = handle.read()
-        if _FORBIDDEN_CHARS.search(text):  # before parsing: keys, values, comments
-            raise ValueError("forbidden character")
+        _reject_forbidden(text)  # before parsing: keys, values, comments
         if path.endswith(".json"):
             approval = json.loads(text, object_pairs_hook=_unique_keys)
+            for decoded in _strings(approval):  # escapes decode after the raw check
+                _reject_forbidden(decoded)
         else:
             approval = _flat_yaml(text)
         if (approval.get("status") == "approved"
