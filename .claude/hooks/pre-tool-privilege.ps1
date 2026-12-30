@@ -69,10 +69,8 @@ if (-not $isCapabilityTool -and ($toolNameLc.Contains('send_response') -or $tool
     emit_block 'CAPABILITY_TOOL_NOT_IN_ALLOWLIST' 'unrecognised capability tool name'
 }
 
-# Monetary pattern detection (Rule 2). $actionWord is never logged.
-$monetaryPattern = '(?i)\b(refund|credit|chargeback|plan[_ -]?change|upgrade|downgrade|cancel(lation)?|terminate|delete|deletion|purge|entitlement|comp(ensate|ensation))\b'
-$isMonetary = $Hook.ToolInputJson -match $monetaryPattern
-$actionWord = if ($isMonetary) { $Matches[1].ToLower() } else { '' }
+# Monetary detection (Rule 2) is done on decoded values by lib/hook_io.py.
+$isMonetary = $Hook.IsMonetary
 
 # Rule 1: caller allow-list.
 $allowedAgents = @('iris', 'intake-router', 'soteria', 'retention-success', 'hermes', 'escalation-handoff', 'plutus', 'billing-account')
@@ -97,31 +95,10 @@ if ($isMonetary) {
     }
 
     $approvalsDir = Join-Path $root 'hearth/approvals'
-    $valid = $false
-
-    if (Test-Path $approvalsDir) {
-        $files = Get-ChildItem -LiteralPath $approvalsDir -Filter 'APPROVAL-*.yaml' -ErrorAction SilentlyContinue
-        foreach ($f in $files) {
-            $txt = Get-Content -LiteralPath $f.FullName -Raw -ErrorAction SilentlyContinue
-            if (-not $txt) { continue }
-            if ($txt -notmatch '(?i)status:\s*approved') { continue }
-            if ($ticketId -and $txt -notmatch [regex]::Escape($ticketId)) { continue }
-            if ($txt -notmatch "(?i)action:\s*[`"']?$([regex]::Escape($actionWord))") {
-                if ($txt -notmatch '(?i)action:\s*[\"'']?(refund|credit|plan-change|cancellation|deletion)') { continue }
-            }
-            if ($txt -match '(?i)expires_at:\s*[\"'']?([0-9T:\.\-Z\+]+)') {
-                try {
-                    $exp = [datetime]::Parse($Matches[1], $null, [System.Globalization.DateTimeStyles]::AdjustToUniversal)
-                    if ($exp -lt [datetime]::UtcNow) { continue }
-                } catch { continue }
-            }
-            $valid = $true
-            Write-Audit -Decision 'ALLOW_APPROVED'
-            break
-        }
+    if (-not (Test-Approval -ApprovalsDir $approvalsDir -ToolInputJson $Hook.ToolInputJson)) {
+        emit_block 'NO_APPROVAL' 'no valid approval artifact'
     }
-
-    if (-not $valid) { emit_block 'NO_APPROVAL' 'no valid approval artifact' }
+    Write-Audit -Decision 'ALLOW_APPROVED'
 }
 
 # ---------------------------------------------------------------------------

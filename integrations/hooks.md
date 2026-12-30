@@ -104,7 +104,24 @@ the privilege rules:
 2. **Monetary / irreversible actions** (Rule 2, Article V deny-by-default):
    only `hermes` / `escalation-handoff` may carry them, and only with a
    valid, unexpired, action-matching approval artifact under
-   `hearth/approvals/` (`APPROVAL-*.yaml`, `status: approved`). Else block.
+   `hearth/approvals/`. Else block. Detection and matching live once, in
+   `lib/hook_io.py`, for both flavours:
+   - **Detection** reads every decoded string in `tool_input` (nested values
+     and object keys), case-insensitively and independent of the current
+     culture.
+   - **Discovery**: `APPROVAL-*.yaml` and `APPROVAL-*.json` directly under
+     `hearth/approvals/`. Subdirectories are ignored. YAML is read as flat
+     top-level `key: value` lines; a repeated key rejects the file.
+   - **Match**: `status` is exactly `approved`; `ticket_id` equals the
+     call's top-level `ticket_id` exactly (case-sensitive; a call without one
+     is blocked); `action` is exactly the requested action; `expires_at`, if
+     present, is an ISO-8601 time in the future.
+   - **Requested action**: `cancel`/`cancellation` is `cancellation`,
+     `delete`/`deletion` is `deletion`, any spelling of plan change is
+     `plan-change`, `comp(ensate|ensation)` is `compensation`, and every other
+     detected word is its own action. No action stands in for another. A call
+     that names several actions (including "credit card") needs an approval
+     for each.
 3. **WS-AUTH mint/inject**: capability tools are allowed only for `hermes` /
    `escalation-handoff`. The hook mints a caller-capability token via Hydra's
    `mint_for_tool.py` and returns `updatedInput`, a deep copy of the original

@@ -77,28 +77,11 @@ if [ "$is_capability_tool" -eq 0 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Monetary pattern detection (Rule 2). action_word is never logged.
-# No grep|head pipeline (SIGPIPE under pipefail). If the detector itself fails,
-# treat the call as monetary (fail closed).
+# Monetary detection (Rule 2) is done on decoded values by lib/hook_io.py.
+# Anything but an explicit "0" is monetary.
 # ---------------------------------------------------------------------------
-_monetary_detect_ok=0
-action_word=$(python3 - "$HOOK_TOOL_INPUT" 2>/dev/null <<'PYEOF'
-import re, sys
-text = sys.argv[1] if len(sys.argv) > 1 else ''
-pat = r'(?i)\b(refund|credit|chargeback|plan[_ -]?change|upgrade|downgrade|cancel(?:lation)?|terminate|delete|deletion|purge|entitlement|comp(?:ensate|ensation))\b'
-m = re.search(pat, text)
-if m:
-    print(m.group(1).lower(), end='')
-PYEOF
-) && _monetary_detect_ok=1 || _monetary_detect_ok=0
-
-is_monetary=0
-if [ "$_monetary_detect_ok" -eq 0 ]; then
-    is_monetary=1
-    action_word=""
-elif [ -n "$action_word" ]; then
-    is_monetary=1
-fi
+is_monetary=1
+[ "$HOOK_MONETARY" = "0" ] && is_monetary=0
 
 # Rule 1: caller allow-list.
 is_allowed=0
@@ -121,63 +104,9 @@ fi
 if [ "$is_monetary" -eq 1 ]; then
     [ "$is_responder" -eq 1 ] || emit_block 'NOT_HERMES' 'monetary action from a caller that may not carry it'
 
-    approvals_dir="${root}/hearth/approvals"
-    valid=0
-
-    if [ -d "$approvals_dir" ]; then
-        # find and sort run separately so each failure is detected.
-        find "$approvals_dir" \( -name 'APPROVAL-*.yaml' -o -name 'APPROVAL-*.json' \) \
-            >"$HOOK_TMP/find_raw" 2>/dev/null \
-            || emit_block 'APPROVAL_ENUM_ERROR' 'could not enumerate approvals'
-        sort "$HOOK_TMP/find_raw" >"$HOOK_TMP/find" \
-            || emit_block 'APPROVAL_ENUM_ERROR' 'could not enumerate approvals'
-
-        while IFS= read -r fpath; do
-            [ -f "$fpath" ] || continue
-            txt=$(cat "$fpath" 2>/dev/null) || continue
-            [ -z "$txt" ] && continue
-            printf '%s' "$txt" | grep -qiE 'status:[[:space:]]*approved' 2>/dev/null || continue
-            if [ -n "$HOOK_TICKET_ID" ]; then
-                printf '%s' "$txt" | grep -qF -- "$HOOK_TICKET_ID" 2>/dev/null || continue
-            fi
-            _action_matched=0
-            if [ -n "$action_word" ]; then
-                printf '%s' "$txt" | grep -qiE "action:[[:space:]]*[\"']?${action_word}" 2>/dev/null && _action_matched=1
-            fi
-            if [ "$_action_matched" -eq 0 ]; then
-                printf '%s' "$txt" | grep -qiE 'action:[[:space:]]*["\x27]?(refund|credit|plan-change|cancellation|deletion)' 2>/dev/null && _action_matched=1
-            fi
-            [ "$_action_matched" -eq 1 ] || continue
-            # On any expiry parse error, treat as expired (fail closed).
-            _exp_ok=$(python3 - "$txt" 2>/dev/null <<'PYEOF'
-import re, sys
-from datetime import datetime, timezone
-txt = sys.argv[1] if len(sys.argv) > 1 else ''
-m = re.search(r'(?i)expires_at:\s*["\x27]?([0-9T:.Z+\-]+)', txt)
-if not m:
-    print('ok', end='')   # no expiry field -> treat as valid
-    sys.exit(0)
-raw = m.group(1).rstrip('"\'')
-for fmt in ('%Y-%m-%dT%H:%M:%S.%fZ', '%Y-%m-%dT%H:%M:%SZ',
-            '%Y-%m-%dT%H:%M:%S.%f+00:00', '%Y-%m-%dT%H:%M:%S+00:00',
-            '%Y-%m-%dT%H:%M:%S'):
-    try:
-        dt = datetime.strptime(raw, fmt).replace(tzinfo=timezone.utc)
-    except ValueError:
-        continue
-    print('expired' if dt < datetime.now(timezone.utc) else 'ok', end='')
-    sys.exit(0)
-print('expired', end='')
-PYEOF
-            ) || _exp_ok="expired"
-            [ "$_exp_ok" = "ok" ] || continue
-            valid=1
-            audit 'ALLOW_APPROVED'
-            break
-        done <"$HOOK_TMP/find"
-    fi
-
-    [ "$valid" -eq 1 ] || emit_block 'NO_APPROVAL' 'no valid approval artifact'
+    check_approval "${root}/hearth/approvals" "$HOOK_TOOL_INPUT" \
+        || emit_block 'NO_APPROVAL' 'no valid approval artifact'
+    audit 'ALLOW_APPROVED'
 fi
 
 # ---------------------------------------------------------------------------

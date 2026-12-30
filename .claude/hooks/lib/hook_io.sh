@@ -2,7 +2,9 @@
 #
 #   read_hook_input             read all of stdin once; sets HOOK_TOOL_NAME,
 #                               HOOK_TOOL_INPUT (JSON object), HOOK_SESSION_ID,
-#                               HOOK_EVENT_NAME, HOOK_IDENTITY, HOOK_TICKET_ID
+#                               HOOK_EVENT_NAME, HOOK_IDENTITY, HOOK_TICKET_ID,
+#                               HOOK_MONETARY
+#   check_approval DIR JSON     status 0 when the shared core finds the approvals
 #   emit_block CODE REASON      reason to stderr, exit 2
 #   emit_allow_updated JSON     one stdout JSON object, exit 0
 #
@@ -44,8 +46,15 @@ read_hook_input() {
         IFS= read -r -d '' HOOK_EVENT_NAME &&
         IFS= read -r -d '' HOOK_IDENTITY &&
         IFS= read -r -d '' HOOK_TOOL_INPUT &&
-        IFS= read -r -d '' HOOK_TICKET_ID
+        IFS= read -r -d '' HOOK_TICKET_ID &&
+        IFS= read -r -d '' HOOK_MONETARY
     } <"$HOOK_TMP/fields" || emit_block 'BAD_STDIN' 'hook input could not be read'
+}
+
+# check_approval APPROVALS_DIR TOOL_INPUT_JSON. Matching lives in hook_io.py.
+# The directory is argv so that Git Bash converts it to a Windows path.
+check_approval() {
+    printf '%s' "$2" | python3 -I "$_hook_lib/hook_io.py" approve "$1" >/dev/null 2>&1
 }
 
 # merge_capability_token TOOL_INPUT_JSON TOKEN_JSON -> updatedInput on stdout.

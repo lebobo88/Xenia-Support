@@ -2,7 +2,9 @@
 #
 #   Read-HookInput              read all of stdin once; sets $Hook with
 #                               ToolName, ToolInput (object), ToolInputJson,
-#                               SessionId, HookEventName, Identity, TicketId
+#                               SessionId, HookEventName, Identity, TicketId,
+#                               IsMonetary
+#   Test-Approval <dir> <json>  true when the shared core finds the approvals
 #   emit_block <code> <reason>  reason to stderr, exit 2
 #   emit_allow_updated <json>   one stdout JSON object, exit 0
 #
@@ -82,7 +84,16 @@ function Read-HookInput {
         ToolInputJson = $f[4]
         ToolInput     = $inputObject
         TicketId      = $f[5]
+        IsMonetary    = $f[6] -cne '0'
     }
+}
+
+# Approval matching lives in hook_io.py; any non-zero exit means not approved.
+function Test-Approval {
+    param([string]$ApprovalsDir, [string]$ToolInputJson)
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($ToolInputJson)
+    $checked = Invoke-HookProcess -FileName 'python' -Arguments @('-I', $HookPy, 'approve', $ApprovalsDir) -InputBytes $bytes
+    $checked.ExitCode -eq 0
 }
 
 # Deep copy of the original tool_input with only capability_token replaced.
