@@ -70,7 +70,42 @@ APPROVALS = {
                           {"APPROVAL-1.yaml": yml(extra="expires_at: tomorrow\n")}, 2),
     "unexpired": (call("your refund"),
                   {"APPROVAL-1.yaml": yml(extra="expires_at: 2999-01-01T00:00:00Z\n")}, 0),
+    "double-quoted-key-expired": (call("your refund"),
+                                  {"APPROVAL-1.yaml": yml(
+                                      extra='"expires_at": 2000-01-01T00:00:00Z\n')}, 2),
+    "single-quoted-key-expired": (call("your refund"),
+                                  {"APPROVAL-1.yaml": yml(
+                                      extra="'expires_at': 2000-01-01T00:00:00Z\n")}, 2),
+    "double-quoted-keys-unexpired": (call("your refund"), {"APPROVAL-1.yaml": (
+        '"status": approved\n"ticket_id": "T-1"\n"action": refund\n'
+        '"expires_at": "2999-01-01T00:00:00Z"\n')}, 0),
+    "single-quoted-keys-unexpired": (call("your refund"), {"APPROVAL-1.yaml": (
+        "'status': approved\n'ticket_id': 'T-1'\n'action': refund\n"
+        "'expires_at': '2999-01-01T00:00:00Z'\n")}, 0),
+    "double-quoted-duplicate-status": (call("your refund"),
+                                       {"APPROVAL-1.yaml": yml(extra='"status": denied\n')}, 2),
+    "single-quoted-duplicate-status": (call("your refund"),
+                                       {"APPROVAL-1.yaml": yml(extra="'status': denied\n")}, 2),
+    "comments-and-blank-lines": (call("your refund"), {"APPROVAL-1.yaml": yml(
+        extra="\n# by jane\n  # indented\nnote:  # none\namount_limit: null\n")}, 0),
 }
+
+# Lines outside the flat subset reject the whole, otherwise valid, file.
+APPROVALS.update({
+    name: (call("your refund"), {"APPROVAL-1.yaml": yml(extra=line + "\n")}, 2)
+    for name, line in {
+        "sequence-line": "- item",
+        "flow-map": "key: {a: 1}",
+        "anchor": "key: &a value",
+        "tag": "key: !!str value",
+        "block-scalar": "key: |",
+        "indented-line": "  expires_at: 2000-01-01T00:00:00Z",
+        "multi-line-value": "note: first\n  second",
+        "space-before-colon": "expires_at : 2000-01-01T00:00:00Z",
+        "escaped-key": '"expires\\x5fat": 2000-01-01T00:00:00Z',
+        "unclosed-quote": 'note: "open',
+    }.items()
+})
 
 
 def approve(hook, files):

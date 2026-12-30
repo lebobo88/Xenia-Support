@@ -110,8 +110,10 @@ the privilege rules:
      and object keys), case-insensitively and independent of the current
      culture.
    - **Discovery**: `APPROVAL-*.yaml` and `APPROVAL-*.json` directly under
-     `hearth/approvals/`. Subdirectories are ignored. YAML is read as flat
-     top-level `key: value` lines; a repeated key rejects the file.
+     `hearth/approvals/`. Subdirectories are ignored. YAML is limited to flat
+     top-level `key: value` lines (bare or quoted keys), comments and blank
+     lines. Any other syntax, or a repeated key in any quoting, rejects the
+     whole file.
    - **Match**: `status` is exactly `approved`; `ticket_id` equals the
      call's top-level `ticket_id` exactly (case-sensitive; a call without one
      is blocked); `action` is exactly the requested action; `expires_at`, if

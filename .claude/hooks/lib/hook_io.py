@@ -115,17 +115,34 @@ def _unique_keys(pairs):
     return result
 
 
+# One flat `key: value` line. The key is bare or quoted; a quoted key or value
+# holds no quote or backslash, so no YAML escape needs decoding.
+_YAML_LINE = re.compile(
+    r"""(?:"([A-Za-z_][\w-]*)"|'([A-Za-z_][\w-]*)'|([A-Za-z_][\w-]*)):"""
+    r"""(?:[ \t]+(?:"([^"\\]*)"|'([^'\\]*)'|([^ \t].*?))??)??"""
+    r"""(?:[ \t]+#.*|[ \t]*)""")
+# A plain value may not open a collection, anchor, tag or block scalar, nor
+# hold a nested mapping.
+_YAML_UNSUPPORTED_PLAIN = re.compile(r"""^(?:[\[\]{}&*!|>'"%@`,]|[-?:](?:[ \t]|$))|:(?:[ \t]|$)""")
+
+
 def _flat_yaml(text):
-    """Top-level `key: value` lines only; a repeated key rejects the file."""
+    """Flat `key: value` lines, comments and blank lines. Anything else, or a
+    repeated key in any quoting, rejects the whole file.
+    """
     pairs = []
-    for line in text.splitlines():
-        match = re.match(r"([A-Za-z_][\w-]*):(?:[ \t]+(.*))?$", line)
-        if not match:
+    for line in text.split("\n"):
+        if not line.strip(" \t") or line.lstrip(" \t").startswith("#"):
             continue
-        value = (match.group(2) or "").strip()
-        quoted = re.match(r"""(["'])(.*?)\1(?:[ \t]+#.*)?$""", value)
-        value = quoted.group(2) if quoted else re.sub(r"(?:^|[ \t]+)#.*$", "", value)
-        pairs.append((match.group(1), value))
+        match = _YAML_LINE.fullmatch(line)
+        if not match:
+            raise ValueError("unsupported YAML line")
+        double, single, bare, in_double, in_single, plain = match.groups()
+        if plain and plain.startswith("#"):
+            plain = ""
+        if plain and _YAML_UNSUPPORTED_PLAIN.search(plain):
+            raise ValueError("unsupported YAML value")
+        pairs.append((double or single or bare, in_double or in_single or plain or ""))
     return _unique_keys(pairs)
 
 
