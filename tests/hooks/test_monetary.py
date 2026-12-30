@@ -108,11 +108,46 @@ APPROVALS.update({
 })
 
 
+# A forbidden character anywhere rejects an otherwise valid file.
+APPROVALS.update({
+    "chars-" + name: (call("your refund"), {"APPROVAL-1.yaml": yml(extra=line + "\n")}, 2)
+    for name, line in {
+        "nul-quoted": 'note: "a\x00b"',
+        "nul-plain": "note: a\x00b",
+        "nul-comment": "# a\x00b",
+        "c1": "note: a\x80b",
+        "nel": "# a\x85b",
+        "del": "note: a\x7fb",
+        "bom-mid-file": "note: a\ufeffb",
+        "noncharacter": "note: a\uffffb",
+    }.items()
+})
+APPROVALS.update({
+    "chars-json-" + name: (call("your refund"), {"APPROVAL-1.json": jsn()[:-1] + tail}, 2)
+    for name, tail in {
+        "del": ', "note": "a\x7fb"}',
+        "c1": ', "note": "a\x80b"}',
+        "bom-mid-file": ', "note": "a\ufeffb"}',
+    }.items()
+})
+APPROVALS.update({
+    "chars-invalid-utf8": (call("your refund"),
+                           {"APPROVAL-1.yaml": yml().encode() + b"# a\xffb\n"}, 2),
+    "chars-leading-bom": (call("your refund"), {"APPROVAL-1.yaml": "\ufeff" + yml()}, 0),
+    "chars-json-leading-bom": (call("your refund"), {"APPROVAL-1.json": "\ufeff" + jsn()}, 0),
+    "chars-tab-in-value": (call("your refund"),
+                           {"APPROVAL-1.yaml": yml(extra="note: a\tb\n")}, 0),
+})
+
+
 def approve(hook, files):
-    for name, text in files.items():
+    for name, content in files.items():
         path = hook.xenia / "hearth" / "approvals" / name
         path.parent.mkdir(exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content, encoding="utf-8")
 
 
 def expect(hook, tool_input, code, agent="hermes"):

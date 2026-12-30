@@ -126,6 +126,12 @@ _YAML_LINE = re.compile(
 _YAML_UNSUPPORTED_PLAIN = re.compile(r"""^(?:[\[\]{}&*!|>'"%@`,]|[-?:](?:[ \t]|$))|:(?:[ \t]|$)""")
 
 
+# Characters YAML 1.2 forbids in a stream: C0 controls but TAB/LF/CR, DEL, C1
+# controls (NEL too: nothing here needs it), surrogates, U+FFFE/U+FFFF, and a
+# BOM after the start (the utf-8-sig codec has already removed a leading one).
+_FORBIDDEN_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufeff\ufffe\uffff]")
+
+
 def _flat_yaml(text):
     """Flat `key: value` lines, comments and blank lines. Anything else, or a
     repeated key in any quoting, rejects the whole file.
@@ -163,6 +169,8 @@ def _approved_action(path, ticket_id):
     try:
         with open(path, encoding="utf-8-sig") as handle:
             text = handle.read()
+        if _FORBIDDEN_CHARS.search(text):  # before parsing: keys, values, comments
+            raise ValueError("forbidden character")
         if path.endswith(".json"):
             approval = json.loads(text, object_pairs_hook=_unique_keys)
         else:

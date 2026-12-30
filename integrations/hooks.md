@@ -114,6 +114,14 @@ the privilege rules:
      top-level `key: value` lines (bare or quoted keys), comments and blank
      lines. Any other syntax, or a repeated key in any quoting, rejects the
      whole file.
+   - **Characters** (YAML and JSON): the decoded text is checked before
+     parsing, so keys, values and comments are all covered. The whole file is
+     rejected if it holds a C0 control other than TAB, LF or CR, DEL, a C1
+     control (U+0080 to U+009F, including NEL U+0085), a surrogate, U+FFFE,
+     U+FFFF, or a BOM (U+FEFF) anywhere but the start of the file. Invalid
+     UTF-8 also rejects it. Source:
+     [YAML 1.2.2, character set](https://yaml.org/spec/1.2.2/#51-character-set);
+     rejecting NEL is stricter than the spec.
    - **Match**: `status` is exactly `approved`; `ticket_id` equals the
      call's top-level `ticket_id` exactly (case-sensitive; a call without one
      is blocked); `action` is exactly the requested action; `expires_at`, if
