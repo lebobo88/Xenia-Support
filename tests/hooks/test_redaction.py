@@ -85,6 +85,21 @@ def test_unreadable_input_blocks(stage, stdin):
     assert (result.returncode, result.stdout) == (2, b""), result.stderr
 
 
+# BASH_ENV defines a grep that fails (status 2) for one kind of call only.
+@pytest.mark.parametrize("failing_call,path,content", [
+    ("*hearth/output*", TICKET, "Your ticket is closed."),
+    ("-aoiE*", NOTE, PII["card"]),
+], ids=["path-check", "match-extraction"])
+@pytest.mark.parametrize("stage", ["sh"], indirect=True)
+def test_grep_failure_blocks(stage, tmp_path, failing_call, path, content):
+    stub = tmp_path / "stub.sh"
+    stub.write_bytes(('grep() { case "$*" in %s) return 2 ;; esac; command grep "$@"; }\n'
+                      % failing_call).encode("ascii"))
+    result = write(stage, content, path=path, env={"BASH_ENV": stub.as_posix()})
+    assert (result.returncode, result.stdout) == (2, b""), result.stderr
+    assert b"SCAN_FAILED" in result.stderr
+
+
 def test_env_vars_are_not_an_input(stage):
     env = {"CLAUDE_HOOK_TOOL_INPUT": '{"content":"ok"}', "CLAUDE_HOOK_AGENT_NAME": "evil"}
     result = write(stage, PII["email"], env=env, agent_type="xenia:iris")

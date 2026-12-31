@@ -64,22 +64,23 @@ if [ -z "$body" ]; then
     exit 0
 fi
 
-# Normalise path separators
-norm_path=$(printf '%s' "$target_path" | tr '\\' '/')
+# Normalise path separators (bash expansion: no external command to fail)
+norm_path="${target_path//\\//}"
 
-# ---------- body matching -----------------------------------------------------
-# grep -a: a body is always text. Status 1 means no match; anything above 1 is a
-# grep failure and blocks.
-body_has() {
-    printf '%s' "$body" | grep -aqiE "$1"
+# ---------- matching ----------------------------------------------------------
+# grep -a: the input is always text. Status 1 means no match; anything above 1
+# is a grep failure and blocks.
+text_has() {
+    printf '%s' "$1" | grep -aqiE "$2"
     local rc=("${PIPESTATUS[@]}")
-    [ "${rc[1]}" -le 1 ] || emit_block 'SCAN_FAILED' 'the body could not be scanned'
+    [ "${rc[1]}" -le 1 ] || emit_block 'SCAN_FAILED' 'the write could not be scanned'
     return "${rc[1]}"
 }
+body_has() { text_has "$body" "$1"; }
 
 # ---------- customer-facing check (tickets or escalations under hearth/output)
 is_customer_facing=0
-if printf '%s' "$norm_path" | grep -aqiE 'hearth/output/(tickets|escalations)/'; then
+if text_has "$norm_path" 'hearth/output/(tickets|escalations)/'; then
     is_customer_facing=1
 fi
 
@@ -101,7 +102,9 @@ add_finding_if_real() {
     local kind="$1" pattern="$2" matches match digits
 
     body_has "$pattern" || return 0
-    matches=$(printf '%s' "$body" | grep -aoiE "$pattern")
+    # body_has matched, so any non-zero status here is a failure.
+    matches=$(printf '%s' "$body" | grep -aoiE "$pattern") \
+        || emit_block 'SCAN_FAILED' 'the write could not be scanned'
 
     while IFS= read -r match; do
         # Suppress typed placeholders  [EMAIL] [PHONE] etc.
@@ -110,7 +113,7 @@ add_finding_if_real() {
         if printf '%s' "$match" | grep -qiE 'customer:[0-9a-f]{6,}'; then continue; fi
         # Kind-specific: CARD - require 13-16 digits
         if [ "$kind" = "CARD" ]; then
-            digits=$(printf '%s' "$match" | tr -cd '0-9')
+            digits="${match//[^0-9]/}"
             if [ "${#digits}" -lt 13 ] || [ "${#digits}" -gt 16 ]; then continue; fi
         fi
         findings="${findings:+${findings}_}${kind}"
