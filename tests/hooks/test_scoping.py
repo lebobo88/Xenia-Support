@@ -147,6 +147,14 @@ def test_unreadable_input_keeps_the_stage_posture(session, stage, code, stdin):
     assert counter(session) == 0
 
 
+@pytest.mark.parametrize("stage,code", [
+    ("hermes-approval-check", 2), ("subagent-stop-check", 0)])
+@pytest.mark.parametrize("stdin", ["{not json", "[]", ""], ids=["not-json", "array", "empty"])
+def test_unreadable_input_keeps_the_head_check_posture(session, stage, code, stdin):
+    result = session.raw(stage, stdin)
+    assert (result.returncode, result.stdout) == (code, b""), result.stderr
+
+
 # ---------- privilege ----------
 
 @pytest.mark.parametrize("tool", [

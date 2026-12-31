@@ -125,7 +125,10 @@ def main(argv):
         if not isinstance(event, dict):
             raise ValueError("not an object")
     except (ValueError, RecursionError):
-        # Unreadable writes are already blocked by pre-response-redaction.
+        # Each stage keeps its run-hook.py posture: the approval check is
+        # fail-closed, the checklist fail-open.
+        if stage == "hermes-approval-check":
+            return _deny("unreadable hook input")
         return 0
     return stop_check(event) if stage == "subagent-stop-check" else approval_check(event, root)
 
