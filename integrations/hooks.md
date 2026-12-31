@@ -18,18 +18,54 @@ approvals) under the first of:
 
 1. `HYDRA_XENIA_ROOT`
 2. `XENIA_ROOT`
-3. the checkout that holds the scripts
+3. the checkout recorded in `xenia-root.txt` by `tools/package_plugin.py`
+   (applied by the launcher)
+4. the folder that holds the scripts
 
-A plugin installed from the marketplace runs from Claude Code's plugin cache, so
-with neither variable set it writes inside that copy, which an update replaces.
-Set `HYDRA_XENIA_ROOT` to the real Xenia checkout. The privilege stage also
-looks for Hydra at `HYDRA_ROOT`, else in a `Hydra` directory beside the data
-root.
+The privilege stage also looks for Hydra at `HYDRA_ROOT`, else in a `Hydra`
+directory beside the data root.
 
-The matchers are the plugin's, so they also fire in sessions unrelated to
-support work once the plugin is enabled: every `Task`/`Agent` dispatch counts
-against the budget, every `Write` is scanned for PII, and any `ticket` MCP tool
-needs an allow-listed caller.
+## Scoping
+
+The plugin's hooks are registered in every session, so the
+[launcher](#launcher) first decides from the hook input whether the call is
+Xenia work. If it is not, the stage exits 0 with no output and no writes, and no
+script runs. The scripts themselves apply their checks to whatever they are
+given.
+
+| Stage | In scope |
+|---|---|
+| `pre-dispatch-budget` | `tool_input.subagent_type` is `xenia:<head>`, or a bare head name with `cwd` inside the data root |
+| `pre-response-redaction` | the xenia `output_write` tool, or a `Write` whose resolved path is under `<data root>/hearth/` |
+| `pre-tool-privilege` | a tool of the `xenia_tickets` / `xenia-tickets` server, after one MCP prefix |
+| `post-output-sla-stamp` | the xenia `output_write` tool, or a `Write` under `<data root>/hearth/output/` |
+| `subagent-stop-check` | `agent_type` is a Xenia head (naming rule of the budget) |
+| `hermes-approval-check` | `agent_type` is Hermes, and the write is in scope as for redaction |
+| `session-banner` | `cwd` inside the data root |
+
+Skipping needs positive evidence. Unreadable stdin, a missing `tool_name`, a
+`tool_input` that is not an object or a `Write` without a readable path is not
+evidence, so the stage runs and keeps its posture.
+
+## Head checks
+
+Plugin subagents ignore `hooks` in agent frontmatter
+([Claude Code docs](https://code.claude.com/docs/en/sub-agents.md): "plugin
+subagents don't support the `hooks`, `mcpServers`, or `permissionMode`
+frontmatter fields"), so those blocks were removed and the checks live in
+`.claude/hooks/head_checks.py`.
+
+- **`subagent-stop-check`** (`SubagentStop`, all 11 heads): returns
+  `decision: "block"` once with the head's checklist, then allows the next stop
+  (`stop_hook_active`). The head reviews its own work; this replaces the former
+  model-evaluated prompt hooks and is weaker than an independent evaluator.
+- **`hermes-approval-check`** (`PreToolUse` on writes): blocks a write that
+  records a monetary action as `executed: true` without a matching approval,
+  and an approval artifact marked `approved` with no `issued_by`. It reads
+  `key: value` text, so an action described only in prose is not detected.
+  Ticket tool calls are covered by `pre-tool-privilege`.
+- Eunomia's former write check duplicated `pre-response-redaction`, which the
+  plugin already registers.
 
 ## Stage summary
 
@@ -37,8 +73,11 @@ needs an allow-listed caller.
 |---|---|---|---|---|
 | `pre-dispatch-budget` | PreToolUse | `Task\|Agent` | block dispatch | **fail-open** (allow on internal error) |
 | `pre-response-redaction` | PreToolUse | `Write\|mcp__.*xenia.*output_write` | block write | **fail-closed** (PII / disclosure gate) |
-| `pre-tool-privilege` | PreToolUse | `mcp__.*ticket.*` | block ticket call | **fail-closed** + WS-AUTH mint |
+| `pre-tool-privilege` | PreToolUse | `mcp__.*xenia[-_]tickets__.*` | block ticket call | **fail-closed** + WS-AUTH mint |
 | `post-output-sla-stamp` | PostToolUse | `Write\|mcp__.*xenia.*output_write` | n/a (always exit 0) | non-blocking telemetry |
+| `hermes-approval-check` | PreToolUse | `Write\|mcp__.*xenia.*output_write` | block write | **fail-closed** |
+| `subagent-stop-check` | SubagentStop | the 11 head names, bare or `xenia:` | n/a (JSON decision) | fail-open |
+| `session-banner` | SessionStart | all | n/a | fail-open |
 
 Exit-code convention across all stages: `0` = allow, `2` = block (Claude Code
 hard-refusal; Hydra logs a `GATE_BLOCK`). No stage exits `1`.
@@ -49,7 +88,7 @@ flowchart TD
     subgraph PreToolUse
       A["Task / Agent dispatch"] --> B[pre-dispatch-budget<br/>ceiling + terminal-state]
       C["Write / output_write"] --> D[pre-response-redaction<br/>PII + AI-disclosure]
-      E["mcp__*ticket*"] --> F[pre-tool-privilege<br/>caller allow-list + Article V + WS-AUTH mint]
+      E["xenia tickets server tool"] --> F[pre-tool-privilege<br/>caller allow-list + Article V + WS-AUTH mint]
     end
     subgraph PostToolUse
       G["Write / output_write succeeded"] --> H[post-output-sla-stamp<br/>append events.jsonl]
@@ -298,31 +337,30 @@ cost-per-resolution get no value from this stage.
 
 ## Launcher
 
-`.claude/hooks/run-hook.py`, invoked as `python .claude/hooks/run-hook.py <stage>`,
-where `<stage>` is one of the four script base names. It runs exactly one script:
-on Windows `<stage>.ps1` through `pwsh`, else `powershell` (with
-`-ExecutionPolicy Bypass`, because a refused script exits 1, which does not
-block); elsewhere `<stage>.sh` through `bash`, else `sh`. It forwards stdin byte
-for byte, relays stdout and stderr, and propagates the exit code.
+`.claude/hooks/run-hook.py <stage>` applies [scoping](#scoping), then runs
+exactly one script: for the four script stages, on Windows `<stage>.ps1` through
+`pwsh`, else `powershell` (with `-ExecutionPolicy Bypass`, because a refused
+script exits 1, which does not block); elsewhere `<stage>.sh` through `bash`,
+else `sh`. The head checks run `head_checks.py`. It forwards stdin byte for
+byte, relays stdout and stderr, and propagates the exit code. It passes its own
+interpreter to the scripts as `XENIA_PYTHON`.
 
-| Failure | `pre-tool-privilege`, `pre-response-redaction` | `pre-dispatch-budget`, `post-output-sla-stamp` |
+| Failure | `pre-tool-privilege`, `pre-response-redaction`, `hermes-approval-check` | other stages |
 |---|---|---|
-| missing script or interpreter, or script killed | exit 2 | exit 0 |
+| missing script or interpreter, script killed, launcher error | exit 2 | exit 0 |
 
-An unknown stage exits 2. The launcher cannot cover a missing `python`: the
-hook command then fails without exit 2, which does not block.
+An unknown stage exits 2.
 
 ### Registration
 
-`hooks/hooks.json` runs each stage as:
-
-```text
-python "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" <stage>
-```
-
-`${CLAUDE_PLUGIN_ROOT}` keeps machine paths and the working directory out of the
-command. It calls `python`, so a POSIX host that only has `python3` needs a
-`python` on `PATH`; without one no stage runs and nothing blocks.
+Each command in `hooks/hooks.json` is one string that both `sh` and PowerShell
+can parse, because Claude Code runs shell-form hooks in PowerShell on Windows
+without Git Bash ([hooks docs](https://code.claude.com/docs/en/hooks)). It
+takes the first of `python3`, `python`, `py` that passes a Python 3 probe (so
+the Windows Store alias is skipped) and runs the launcher once. A fail-closed
+stage turns any non-zero exit into 2. With no interpreter, fail-closed stages
+exit 2 and the others exit 0. `${CLAUDE_PLUGIN_ROOT}` keeps machine paths out
+of the command.
 
 ## Anchored matchers (not registered)
 

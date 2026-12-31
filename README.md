@@ -1,7 +1,7 @@
 # Xenia — The Customer-Support Crown
 
 **Status:** active · **Agents:** 11 (10 heads + Echo sub-agent) · **Skills:** 15 ·
-**Commands:** 7 · **Rubrics:** 6 · **Hook stages:** 4 (×2 ps1/sh flavours)
+**Commands:** 7 · **Rubrics:** 6 · **Hook stages:** 4 (×2 ps1/sh flavours) + head checks
 
 > *Xenia* is the ancient Greek covenant of guest and host — the sacred
 > duty owed to whoever arrives at the door in need. This pack is that
@@ -159,12 +159,27 @@ Xenia is a Claude Code plugin. The checkout is also a local marketplace
 (`xenia-local`), so from the directory that holds it:
 
 ```
+python ./Xenia/tools/package_plugin.py
 claude plugin marketplace add ./Xenia
 claude plugin install xenia@xenia-local
 ```
 
-Then set `HYDRA_XENIA_ROOT` to the Xenia checkout whose `hearth/` the hooks
-should use:
+The first command builds `Xenia/dist/plugin` from the git-tracked plugin files,
+and the marketplace points there. This matters because an install copies its
+whole source folder, untracked files included: installing from the checkout
+itself put `.env`, `.env.local` and `hearth/output/` into the plugin cache
+(observed with Claude Code 2.1.358). Without the first command the install
+fails. Run it again after changing or updating the checkout.
+
+If you installed Xenia before this change, uninstall it and delete
+`~/.claude/plugins/cache/xenia-local`, which may hold copies of those files.
+
+**Where the hooks run from.** For this local-directory marketplace,
+`claude plugin list --json` reports `readFromFolder` as `Xenia/dist/plugin`, so
+Claude Code reads the plugin from that folder, not from its cache copy.
+
+The hooks use the `hearth/` of the checkout that built the package. To use
+another one, set `HYDRA_XENIA_ROOT`:
 
 ```powershell
 [Environment]::SetEnvironmentVariable('HYDRA_XENIA_ROOT', 'C:\path\to\Xenia', 'User')
@@ -174,13 +189,39 @@ should use:
 export HYDRA_XENIA_ROOT=/path/to/Xenia
 ```
 
-The hooks take the data root from `HYDRA_XENIA_ROOT`, then `XENIA_ROOT`, then
-the checkout that holds the scripts. An installed plugin runs from Claude Code's
-plugin cache, so without the variable its counters, `events.jsonl` and approvals
-stay in that copy. The plugin's hooks fire in every session where it is enabled;
-see [integrations/hooks.md](integrations/hooks.md#data-root).
+The data root is `HYDRA_XENIA_ROOT`, then `XENIA_ROOT`, then the checkout
+recorded in the package (`xenia-root.txt`), then the folder that holds the
+scripts.
+
+### What the hooks touch
+
+The plugin's hooks are registered in every session where it is enabled, but each
+one does nothing (exit 0, no output, no writes) unless the hook input shows
+Xenia work:
+
+| Stage | Acts only on |
+|---|---|
+| dispatch budget | a `Task`/`Agent` dispatch of `xenia:<head>`, or of a bare head name when the session cwd is inside the data root |
+| PII redaction | a `Write` under `<data root>/hearth/`, or the xenia `output_write` tool |
+| ticket privilege | tools of the `xenia_tickets` / `xenia-tickets` server |
+| SLA stamp | a `Write` under `<data root>/hearth/output/`, or the xenia `output_write` tool |
+| head checks | a subagent that is a Xenia head (same naming rule as the budget) |
+| session banner | a session whose cwd is inside the data root |
+
+So a `Write` to another checkout's `hearth/` is not scanned, even if that
+checkout is Xenia: point `HYDRA_XENIA_ROOT` at the one you work in. Input that
+cannot be read does not count as proof of unrelated work: redaction and
+privilege block it, budget and SLA allow it.
+
+The hooks need Python 3 as `python3`, `python` or `py`. With none of them,
+redaction, privilege and the Hermes approval check block **every call their
+matcher selects, in any session**, because scoping itself needs Python.
 
 ## Two ways to run
+
+The checks that used to be `hooks:` in agent frontmatter are now in
+`hooks/hooks.json`, because plugin subagents ignore that field
+([Claude Code docs](https://code.claude.com/docs/en/sub-agents.md)).
 
 **Standalone** (the installed plugin):
 
@@ -231,10 +272,10 @@ clearance gates down → fail closed to escalation. Details in
 **Cross-platform Layer-3 hooks:** `.ps1` scripts run on Windows harnesses;
 `.sh` equivalents (POSIX sh, no external deps beyond grep/sed/awk/date) run
 on Linux/macOS harnesses. `hooks/hooks.json` registers each stage once and
-`.claude/hooks/run-hook.py` picks the set for the platform — never both. All
-four hooks ship in both flavours:
+`.claude/hooks/run-hook.py` picks the set for the platform — never both. Four
+hooks ship in both flavours:
 `pre-response-redaction`, `pre-tool-privilege`, `post-output-sla-stamp`,
-`pre-dispatch-budget`.
+`pre-dispatch-budget`. The head checks are Python (`head_checks.py`).
 
 ## Repository layout
 

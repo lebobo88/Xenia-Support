@@ -110,7 +110,7 @@ if ($isCapabilityTool) {
     if (-not (Test-Path -LiteralPath $mintScript)) { emit_block 'MINT_MISSING' 'mint script not found' }
 
     # Mint EXACTLY ONCE; identity reaches the mint only through its child env.
-    $mint = Invoke-HookProcess -FileName 'python' `
+    $mint = Invoke-HookProcess -FileName $HookPython `
         -Arguments @($mintScript, '--tool-name', $mintToolName, '--ticket-id', $ticketId) `
         -ChildEnv @{ CLAUDE_HOOK_AGENT_NAME = $agentSlug }
     $tokenJson = $mint.StdOut.Trim()

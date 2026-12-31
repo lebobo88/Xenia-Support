@@ -6,8 +6,8 @@
   "plugins": [
     {
       "name": "xenia",
-      "source": "./",
-      "description": "Xenia customer-support crown, installed from this checkout."
+      "source": "./dist/plugin",
+      "description": "Xenia customer-support crown, packaged from this checkout by tools/package_plugin.py."
     }
   ]
 }

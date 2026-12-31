@@ -22,13 +22,6 @@ skills:
   - runbook-diagnosis
   - tool-execution-standards
   - kb-rag-citation
-hooks:
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Verify the diagnosis artifact names: symptom, evidence (telemetry/log refs), hypothesis, verification performed or honestly skipped, and a customer-facing draft or escalation referral. If a defect was confirmed without an existing fix, verify a PRD fragment was emitted. If not, return {decision: 'block', reason: '<missing element>'}. Otherwise return {decision: 'allow'}."
-          model: haiku
-          timeout: 8
 ---
 
 # Asclepius — Technical Diagnosis & Resolution

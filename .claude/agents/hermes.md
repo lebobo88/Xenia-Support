@@ -32,20 +32,6 @@ skills:
   - escalation-hitl-patterns
   - portable-context-token
   - policy-compliance-awareness
-hooks:
-  PreToolUse:
-    - matcher: "mcp__.*ticket.*|Write"
-      hooks:
-        - type: prompt
-          prompt: "If this tool call performs or records a monetary or irreversible action (refund, credit, plan change, cancellation, deletion, entitlement change), verify a matching approval artifact hearth/approvals/APPROVAL-<ticket-id>-<seq>.yaml with status 'approved', unexpired, action and scope matching, issued by a named human, is referenced in the conversation. If absent or mismatched, return {decision: 'block', reason: 'deny-by-default: no valid human approval artifact'}. Otherwise return {decision: 'allow'}."
-          model: haiku
-          timeout: 8
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Verify any escalation produced a context-rich packet (history digest, attempted actions with executed-vs-not flags, relevant KB passages, portable-context token, trigger named) and ended in a terminal state. If not, return {decision: 'block', reason: '<missing packet element>'}. Otherwise return {decision: 'allow'}."
-          model: haiku
-          timeout: 8
 ---
 
 # Hermes — Escalation & Human Handoff

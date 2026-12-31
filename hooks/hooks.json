@@ -5,8 +5,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo Xenia hearth -- 10 heads + Echo loaded (Xun converts Kan into Dui)",
-            "timeout": 5
+            "command": "echo `# <#` >/dev/null\nfor p in python3 python py; do \"$p\" -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1 || continue; \"$p\" \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" session-banner; exit; done\nexit 0\n#> > $null\nforeach ($p in 'python3','python','py') { if (-not (Get-Command $p -CommandType Application -ErrorAction SilentlyContinue)) { continue }; & $p -c 'import sys; sys.exit(sys.version_info[0] < 3)' *> $null; if ($LASTEXITCODE -ne 0) { continue }; & $p \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" session-banner; exit $LASTEXITCODE }\nexit 0",
+            "timeout": 10
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" pre-dispatch-budget",
+            "command": "echo `# <#` >/dev/null\nfor p in python3 python py; do \"$p\" -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1 || continue; \"$p\" \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" pre-dispatch-budget; exit; done\necho 'xenia hooks: no python3, python or py' >&2; exit 0\n#> > $null\nforeach ($p in 'python3','python','py') { if (-not (Get-Command $p -CommandType Application -ErrorAction SilentlyContinue)) { continue }; & $p -c 'import sys; sys.exit(sys.version_info[0] < 3)' *> $null; if ($LASTEXITCODE -ne 0) { continue }; & $p \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" pre-dispatch-budget; exit $LASTEXITCODE }\n[Console]::Error.WriteLine('xenia hooks: no python3, python or py'); exit 0",
             "timeout": 10
           }
         ]
@@ -27,17 +27,22 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" pre-response-redaction",
+            "command": "echo `# <#` >/dev/null\nfor p in python3 python py; do \"$p\" -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1 || continue; \"$p\" \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" pre-response-redaction && exit 0; exit 2; done\necho 'xenia hooks: no python3, python or py' >&2; exit 2\n#> > $null\nforeach ($p in 'python3','python','py') { if (-not (Get-Command $p -CommandType Application -ErrorAction SilentlyContinue)) { continue }; & $p -c 'import sys; sys.exit(sys.version_info[0] < 3)' *> $null; if ($LASTEXITCODE -ne 0) { continue }; & $p \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" pre-response-redaction; if ($LASTEXITCODE -eq 0) { exit 0 }; exit 2 }\n[Console]::Error.WriteLine('xenia hooks: no python3, python or py'); exit 2",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null\nfor p in python3 python py; do \"$p\" -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1 || continue; \"$p\" \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" hermes-approval-check && exit 0; exit 2; done\necho 'xenia hooks: no python3, python or py' >&2; exit 2\n#> > $null\nforeach ($p in 'python3','python','py') { if (-not (Get-Command $p -CommandType Application -ErrorAction SilentlyContinue)) { continue }; & $p -c 'import sys; sys.exit(sys.version_info[0] < 3)' *> $null; if ($LASTEXITCODE -ne 0) { continue }; & $p \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" hermes-approval-check; if ($LASTEXITCODE -eq 0) { exit 0 }; exit 2 }\n[Console]::Error.WriteLine('xenia hooks: no python3, python or py'); exit 2",
             "timeout": 10
           }
         ]
       },
       {
-        "matcher": "mcp__.*ticket.*",
+        "matcher": "mcp__.*xenia[-_]tickets__.*",
         "hooks": [
           {
             "type": "command",
-            "command": "python \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" pre-tool-privilege",
+            "command": "echo `# <#` >/dev/null\nfor p in python3 python py; do \"$p\" -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1 || continue; \"$p\" \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" pre-tool-privilege && exit 0; exit 2; done\necho 'xenia hooks: no python3, python or py' >&2; exit 2\n#> > $null\nforeach ($p in 'python3','python','py') { if (-not (Get-Command $p -CommandType Application -ErrorAction SilentlyContinue)) { continue }; & $p -c 'import sys; sys.exit(sys.version_info[0] < 3)' *> $null; if ($LASTEXITCODE -ne 0) { continue }; & $p \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" pre-tool-privilege; if ($LASTEXITCODE -eq 0) { exit 0 }; exit 2 }\n[Console]::Error.WriteLine('xenia hooks: no python3, python or py'); exit 2",
             "timeout": 10
           }
         ]
@@ -49,7 +54,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" post-output-sla-stamp",
+            "command": "echo `# <#` >/dev/null\nfor p in python3 python py; do \"$p\" -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1 || continue; \"$p\" \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" post-output-sla-stamp; exit; done\necho 'xenia hooks: no python3, python or py' >&2; exit 0\n#> > $null\nforeach ($p in 'python3','python','py') { if (-not (Get-Command $p -CommandType Application -ErrorAction SilentlyContinue)) { continue }; & $p -c 'import sys; sys.exit(sys.version_info[0] < 3)' *> $null; if ($LASTEXITCODE -ne 0) { continue }; & $p \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" post-output-sla-stamp; exit $LASTEXITCODE }\n[Console]::Error.WriteLine('xenia hooks: no python3, python or py'); exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^(xenia:)?(asclepius|echo|eunomia|harmonia|hermes|hestia|iris|metis|plutus|soteria|themis)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null\nfor p in python3 python py; do \"$p\" -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1 || continue; \"$p\" \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" subagent-stop-check; exit; done\necho 'xenia hooks: no python3, python or py' >&2; exit 0\n#> > $null\nforeach ($p in 'python3','python','py') { if (-not (Get-Command $p -CommandType Application -ErrorAction SilentlyContinue)) { continue }; & $p -c 'import sys; sys.exit(sys.version_info[0] < 3)' *> $null; if ($LASTEXITCODE -ne 0) { continue }; & $p \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py\" subagent-stop-check; exit $LASTEXITCODE }\n[Console]::Error.WriteLine('xenia hooks: no python3, python or py'); exit 0",
             "timeout": 10
           }
         ]

@@ -8,3 +8,8 @@ hearth/progress/.budget-*.json
 # Python bytecode (parity-oracle runs)
 __pycache__/
 *.pyc
+.harness/
+.hydra/
+
+# Built plugin package (tools/package_plugin.py)
+dist/
