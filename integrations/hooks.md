@@ -98,25 +98,109 @@ caller-capability mint/inject point. Full treatment in [auth.md](auth.md);
 the privilege rules:
 
 1. **Caller allow-list** (Rule 1): only `iris`, `intake-router`, `soteria`,
-   `retention-success`, `hermes`, `escalation-handoff` (identity from
-   `CLAUDE_HOOK_AGENT_NAME` only, lowercased + trimmed). Anyone else → block.
+   `retention-success`, `hermes`, `escalation-handoff`, `plutus`,
+   `billing-account` (identity from the stdin `agent_type`, see the identity
+   gate below). Anyone else, or no identity, is blocked.
 2. **Monetary / irreversible actions** (Rule 2, Article V deny-by-default):
    only `hermes` / `escalation-handoff` may carry them, and only with a
    valid, unexpired, action-matching approval artifact under
-   `hearth/approvals/` (`APPROVAL-*.yaml`, `status: approved`). Else block.
-3. **WS-AUTH mint/inject**: for the exact tools `send_response` /
-   `execute_approved`, mint a signed caller-capability token via Hydra's
-   `mint_for_tool.py` and overwrite `capability_token` in the tool input.
+   `hearth/approvals/`. Else block. Detection and matching live once, in
+   `lib/hook_io.py`, for both flavours:
+   - **Detection** reads every decoded string in `tool_input` (nested values
+     and object keys), case-insensitively and independent of the current
+     culture.
+   - **Discovery**: `APPROVAL-*.yaml` and `APPROVAL-*.json` directly under
+     `hearth/approvals/`. Subdirectories are ignored. YAML is limited to flat
+     top-level `key: value` lines (bare or quoted keys), comments and blank
+     lines. Any other syntax, or a repeated key in any quoting, rejects the
+     whole file.
+   - **Characters** (YAML and JSON): the decoded text is checked before
+     parsing, so keys, values and comments are all covered. The whole file is
+     rejected if it holds a C0 control other than TAB, LF or CR, DEL, a C1
+     control (U+0080 to U+009F, including NEL U+0085), a surrogate, U+FFFE,
+     U+FFFF, or a BOM (U+FEFF) anywhere but the start of the file. Invalid
+     UTF-8 also rejects it. In JSON, every decoded key and string value, at any
+     depth, is checked the same way, so an escape such as `\u0000` or a lone
+     `\ud800` rejects the file; `\t`, `\n` and `\r` are allowed. Source:
+     [YAML 1.2.2, character set](https://yaml.org/spec/1.2.2/#51-character-set);
+     rejecting NEL is stricter than the spec.
+   - **Match**: `status` is exactly `approved`; `ticket_id` equals the
+     call's top-level `ticket_id` exactly (case-sensitive; a call without one
+     is blocked); `action` is exactly the requested action; `expires_at`, if
+     present, is an ISO-8601 time in the future.
+   - **Requested action**: `cancel`/`cancellation` is `cancellation`,
+     `delete`/`deletion` is `deletion`, any spelling of plan change is
+     `plan-change`, `comp(ensate|ensation)` is `compensation`, and every other
+     detected word is its own action. No action stands in for another. A call
+     that names several actions (including "credit card") needs an approval
+     for each.
+3. **WS-AUTH mint/inject**: capability tools are allowed only for `hermes` /
+   `escalation-handoff`. The hook mints a caller-capability token via Hydra's
+   `mint_for_tool.py` and returns `updatedInput`, a deep copy of the original
+   `tool_input` with only `capability_token` replaced. The verified identity
+   reaches the mint through its child-process env.
 
-Note the asymmetric `.ps1`/`.sh` wiring in `hooks.json`: this is the only
-stage that lists **both** a PowerShell and a Bash command line. The two
-scripts are byte-for-byte behavioural mirrors (same allow-list, same exact
-capability-tool table, same exit codes, same fixed audit codes). Audit lines
-carry a UTC timestamp + fixed decision code only — never a slug, ticket id,
-action word, filename, or payload content (anti-exfiltration).
+### Input and output contract
 
-Env: `CLAUDE_HOOK_AGENT_NAME`, `CLAUDE_HOOK_TOOL_INPUT`,
-`CLAUDE_HOOK_TOOL_NAME`, `XENIA_ROOT`, `HYDRA_ROOT`, `HYDRA_OPERATOR_KEY`.
+Both flavours read one JSON object from stdin through `lib/hook_io.ps1` /
+`lib/hook_io.sh` (shared JSON core: `lib/hook_io.py`, so `python` is required
+on Windows and `python3` elsewhere). The `CLAUDE_HOOK_*` tool and agent env
+vars are not inputs to this stage. Malformed or non-object stdin, a non-object
+`tool_input`, or a missing `tool_name` exits 2. A block writes its reason to
+stderr and exits 2. A capability allow prints exactly one object:
+`{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{...}}}`.
+
+### Capability tool names
+
+The name is lowercased, exactly one prefix is stripped (the Hydra gateway
+prefix `mcp__[plugin_<name>_]hydra_gateway__`, else `mcp__`), and the
+remaining `(server, tool)` pair is looked up in an exact table. The accepted
+names are listed in `tests/hooks/fixtures/capability_names.json`. The dot
+forms (`xenia-tickets.send_response` and the like) are no longer accepted:
+Claude Code presents MCP tools as `mcp__<server>__<tool>`. Any other name
+containing `send_response` or `execute_approved` is blocked.
+
+### Identity gate
+
+Source: <https://code.claude.com/docs/en/hooks> (fetched 2026-12-29).
+
+Common input fields:
+
+> `agent_id` and `agent_type` tell your script which agent a hook fired in, such as a subagent, an [in-process teammate](https://code.claude.com/docs/en/agent-teams.md#choose-a-display-mode), or the agent you chose with `--agent`:
+>
+> | `agent_id` | Unique identifier for the subagent or in-process teammate the hook fires in. |
+> | `agent_type` | Agent name (for example, `"Explore"` or `"security-reviewer"`). Present when the session uses `--agent` or the hook fires inside a subagent. For subagents, the subagent's type takes precedence over the session's `--agent` value. See [SubagentStart](#subagentstart) for the values custom and plugin subagents report and how to write a matcher against a plugin-scoped name. |
+
+SubagentStart:
+
+> For [custom subagents](https://code.claude.com/docs/en/sub-agents.md), this is the `name` field from the agent's frontmatter, not the filename.
+>
+> For subagents shipped by a [plugin](https://code.claude.com/docs/en/plugins/overview.md), the agent type is the plugin-scoped identifier such as `my-plugin:reviewer`, not the bare frontmatter name.
+
+**Disposition (b): documented and namespaced.** The hook takes `agent_type`
+exactly as sent (no trimming or case-folding), strips exactly one `xenia:`
+prefix, and requires an exact, case-sensitive allow-list match. Any other
+prefix is rejected. A bare name (a custom, non-plugin subagent, or `--agent`)
+is matched the same way. `agent_id` is not read.
+
+Consequences:
+
+- The plugin that registers these hooks must be named `xenia`. Under any other
+  name every ticket call is blocked.
+- Main-thread calls carry no `agent_type` (unless `--agent` is used), so they
+  are blocked.
+- A bare name is trusted whoever defined it: a user or project subagent named
+  `hermes` passes this check.
+
+Audit lines carry a UTC timestamp + fixed decision code only, never a slug,
+ticket id, action word, filename, or payload content.
+
+Env: `XENIA_ROOT`, `HYDRA_ROOT`, `HYDRA_OPERATOR_KEY` (read by the mint).
+
+Tests: `python -m pytest tests/hooks -q -rs`.
+
+`hooks.json` still lists both a PowerShell and a Bash command for this stage.
+On a Windows host with Git Bash on `PATH`, both would run and mint.
 
 ---
 

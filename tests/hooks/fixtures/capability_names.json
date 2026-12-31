@@ -1,0 +1,30 @@
+{
+  "positive": [
+    {"name": "mcp__hydra_gateway__xenia_tickets__xenia-tickets_send_response", "op": "send_response"},
+    {"name": "mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_send_response", "op": "send_response"},
+    {"name": "mcp__plugin_acme-ops_bridge_hydra_gateway__xenia_tickets__xenia-tickets_send_response", "op": "send_response"},
+    {"name": "mcp__xenia-tickets__send_response", "op": "send_response"},
+    {"name": "mcp__xenia_tickets__send_response", "op": "send_response"},
+    {"name": "mcp__hydra_gateway__xenia_tickets__xenia-tickets_execute_approved", "op": "execute_approved"},
+    {"name": "mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_execute_approved", "op": "execute_approved"},
+    {"name": "mcp__plugin_acme-ops_bridge_hydra_gateway__xenia_tickets__xenia-tickets_execute_approved", "op": "execute_approved"},
+    {"name": "mcp__xenia-tickets__execute_approved", "op": "execute_approved"},
+    {"name": "mcp__xenia_tickets__execute_approved", "op": "execute_approved"}
+  ],
+  "negative": [
+    "mcp__evil__execute_approved",
+    "mcp__evil__xenia-tickets_send_response",
+    "mcp__hydra_gateway__evil__xenia-tickets_send_response",
+    "mcp__hydra_gateway__xenia_tickets__xenia_tickets_send_response",
+    "mcp__hydra_gateway__xenia_tickets__xenia-tickets_send_response_v2",
+    "mcp__hydra_gateway__mcp__xenia_tickets__send_response",
+    "mcp__plugin_x_y__hydra_gateway__xenia_tickets__xenia-tickets_send_response",
+    "mcp__xenia_tickets__send_response__x",
+    "send_response",
+    "xenia-tickets.send_response",
+    "xenia_tickets.send_response",
+    "xenia-tickets.execute_approved",
+    "xenia_tickets.execute_approved"
+  ],
+  "unrelated": ["Write", "Task", "mcp__other__get"]
+}
