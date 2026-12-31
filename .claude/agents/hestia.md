@@ -26,13 +26,6 @@ skills:
   - loop-budget-control
   - portable-context-token
   - support-kpi-monitoring
-hooks:
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Verify before allowing stop: (1) a Themis quality verdict exists for every customer-facing artifact, (2) Eunomia clearance was obtained as the final gate before each write, (3) the run ended in exactly one terminal state (RESOLVED, ESCALATED_TO_HUMAN, FOLLOW_UP_TICKET, NO_ANSWER_SAFE_FALLBACK), and (4) a DecisionRecord was assembled with SLA timing stamped. If any check fails, return {decision: 'block', reason: '<which check failed>'}. Otherwise return {decision: 'allow'}."
-          model: haiku
-          timeout: 8
 ---
 
 # Hestia — Support Supervisor (CREW LEAD)

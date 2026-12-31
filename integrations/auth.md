@@ -117,7 +117,7 @@ The minted token payload (signed by `hydra_core.auth.capability.mint_capability`
 ## The hook: mint → inject (`pre-tool-privilege`)
 
 `hooks/hooks.json` registers the `pre-tool-privilege` stage once, on the matcher
-`mcp__.*ticket.*`; the launcher runs `pre-tool-privilege.ps1` (Windows) or
+`mcp__.*xenia[-_]tickets__.*`; the launcher runs `pre-tool-privilege.ps1` (Windows) or
 `pre-tool-privilege.sh` (POSIX). Both scripts are behavioural mirrors.
 
 Stage flow inside the hook:
@@ -125,7 +125,7 @@ Stage flow inside the hook:
 ```mermaid
 %%{init: {'theme':'dark'}}%%
 flowchart TD
-    A[PreToolUse: mcp__.*ticket.*] --> B{tool in exact<br/>xenia-tickets allow-list?}
+    A["PreToolUse: xenia tickets server tools"] --> B{tool in exact<br/>xenia-tickets allow-list?}
     B -- "name *contains*<br/>send_response/execute_approved<br/>but not exact" --> X1[BLOCK: capability tool not in allow-list]
     B -- no capability keyword --> NC[non-capability path]
     B -- yes --> C{parse tool input JSON}

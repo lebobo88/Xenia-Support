@@ -25,7 +25,7 @@ depending on how the gateway is registered (Hydra `hydra_core/tool_names.py`):
 | by the Hydra plugin | `mcp__plugin_hydra_hydra_gateway__xenia_kb__xenia-kb_search` |
 
 An agent's `tools:` list names every gateway tool under both. The
-`xenia-tickets` server name matches the `mcp__.*ticket.*` hook matcher (see
+`xenia-tickets` server name matches the `mcp__.*xenia[-_]tickets__.*` hook matcher (see
 [hooks.md](hooks.md)).
 
 A third, thin server — `Hydra/mcp_servers/xenia/` — exposes pack metadata

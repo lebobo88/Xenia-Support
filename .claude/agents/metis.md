@@ -24,13 +24,6 @@ skills:
   - kb-rag-citation
   - freshness-aware-retrieval
   - kb-gap-detection
-hooks:
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Verify every factual claim in the drafted answer carries a citation to a retrievable source, and that if retrieval failed or sources conflicted the draft is a NO_ANSWER_SAFE_FALLBACK with a KB gap note emitted. If not, return {decision: 'block', reason: '<uncited claim or missing gap note>'}. Otherwise return {decision: 'allow'}."
-          model: haiku
-          timeout: 8
 ---
 
 # Metis — Knowledge Retrieval & Answer-Craft

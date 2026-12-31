@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -19,11 +20,15 @@ AGENTS = REPO / ".claude" / "agents"
 COMMANDS = REPO / ".claude" / "commands"
 CATALOG = Path(__file__).parent / "fixtures" / "gateway_tools.json"
 PREFIXES = ("mcp__hydra_gateway__", "mcp__plugin_hydra_hydra_gateway__")
-STAGES = ["post-output-sla-stamp", "pre-dispatch-budget", "pre-response-redaction",
-          "pre-tool-privilege"]
+STAGES = ["hermes-approval-check", "post-output-sla-stamp", "pre-dispatch-budget",
+          "pre-response-redaction", "pre-tool-privilege", "session-banner",
+          "subagent-stop-check"]
 # The install test copies only what a plugin ships.
 SURFACE = (".claude-plugin", ".claude/agents", ".claude/commands", ".claude/skills",
            ".claude/hooks", "hooks")
+# Untracked files a real checkout can hold; none may reach the plugin cache.
+DUMMIES = (".env", "integrations/http_bridge/.env.local", "hearth/output/x.txt",
+           ".claude/settings.local.json", ".claude/hooks/.env")
 
 
 def load(path):
@@ -70,15 +75,69 @@ def hook_commands():
 
 def test_hook_commands_use_the_launcher_once_per_stage():
     assert not (REPO / "hooks.json").exists(), "the root hooks.json must be gone"
-    launcher = re.compile(r'python "\$\{CLAUDE_PLUGIN_ROOT\}/\.claude/hooks/run-hook\.py" ([a-z-]+)')
+    launcher = re.compile(r'"\$\{CLAUDE_PLUGIN_ROOT\}/\.claude/hooks/run-hook\.py" ([a-z-]+)')
     stages = []
     for event, command in hook_commands():
-        if event == "SessionStart" and command.startswith("echo "):
-            continue
-        match = launcher.fullmatch(command)
-        assert match, "%s: not a launcher command: %s" % (event, command)
-        stages.append(match.group(1))
+        found = launcher.findall(command)
+        # One call in the sh half and one in the PowerShell half, same stage.
+        assert len(found) == 2 and len(set(found)) == 1, "%s: %s" % (event, command)
+        assert command.count("run-hook.py") == 2, command
+        stages.append(found[0])
     assert sorted(stages) == STAGES
+
+
+def test_no_agent_relies_on_frontmatter_that_plugins_ignore():
+    for path in agent_files():
+        front = path.read_text(encoding="utf-8").split("---", 2)[1]
+        assert not re.search(r"^(hooks|mcpServers|permissionMode):", front, re.MULTILINE), \
+            path.name
+
+
+def known_names():
+    """Catalog tool names without the server, plus heads.yaml's dot forms."""
+    tools = {name.split("__", 1)[1] for name in load(CATALOG)["tools"]}
+    dotted = {t.replace("eights_memory_", "eights.memory.")
+                 .replace("xenia_output_", "xenia.output.") for t in tools}
+    return tools | dotted | {t.replace("_", ".", 1) for t in tools
+                             if t.startswith(("xenia-kb_", "xenia-tickets_"))}
+
+
+def test_every_tool_in_heads_yaml_is_real():
+    servers = {"xenia.": "xenia__", "xenia-kb.": "xenia_kb__",
+               "xenia-tickets.": "xenia_tickets__", "eights.": "eights__"}
+    catalog = set(load(CATALOG)["tools"])
+    text = (REPO / "heads.yaml").read_text(encoding="utf-8")
+    names = [name for block in re.findall(r"^    tools:\n((?:      - \S+\n)+)", text, re.MULTILINE)
+             for name in re.findall(r"- (\S+)", block)]
+    assert len(names) > 30
+    bad = []
+    for name in names:
+        if name == "telemetry-grep":  # a local capability, not an MCP tool
+            continue
+        prefix = next((p for p in servers if name.startswith(p)), None)
+        if prefix == "xenia-kb." or prefix == "xenia-tickets.":
+            suffix = servers[prefix] + name.replace(".", "_")
+        else:
+            suffix = (servers[prefix] + name.replace(".", "_")) if prefix else name
+        if suffix not in catalog:
+            bad.append(name)
+    assert not bad, bad
+
+
+def test_every_tool_mentioned_by_an_agent_or_head_check_is_real():
+    mention = re.compile(r"(?<![\w.])(?:eights\.memory\.[a-z_]+|xenia[-_](?:tickets|kb)[-_.][a-z_]+"
+                         r"|xenia[._]output[._][a-z]+)")
+    known, seen, bad = known_names(), 0, []
+    for path in agent_files() + [REPO / ".claude" / "hooks" / "head_checks.py"]:
+        text = path.read_text(encoding="utf-8")
+        for full in re.findall(r"mcp__[\w-]+", text):
+            assert full.split("hydra_gateway__")[-1] in load(CATALOG)["tools"], full
+        for name in mention.findall(re.sub(r"mcp__[\w-]+", "", text)):
+            seen += 1
+            if name not in known:
+                bad.append("%s: %s" % (path.name, name))
+    assert seen > 5
+    assert not bad, "\n".join(bad)
 
 
 def test_hook_commands_hold_no_machine_or_relative_path():
@@ -150,7 +209,9 @@ def test_marketplace_lists_this_repo():
     marketplace = load(MARKETPLACE)
     assert marketplace["name"] == "xenia-local"
     assert [plugin["name"] for plugin in marketplace["plugins"]] == ["xenia"]
-    assert (REPO / marketplace["plugins"][0]["source"]).resolve() == REPO
+    # Not the checkout itself: an install copies the whole source folder.
+    assert marketplace["plugins"][0]["source"] == "./dist/plugin"
+    assert re.search(r"^dist/$", (REPO / ".gitignore").read_text(encoding="utf-8"), re.MULTILINE)
 
 
 def claude(args, env, cwd):
@@ -164,13 +225,74 @@ def claude(args, env, cwd):
     return done.stdout
 
 
+def make_checkout(source):
+    """A temporary git checkout: plugin files tracked, dummy secrets untracked."""
+    for part in SURFACE:
+        shutil.copytree(REPO / part, source / part,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (source / "tools").mkdir()
+    shutil.copy(REPO / "tools" / "package_plugin.py", source / "tools")
+    shutil.copy(REPO / ".gitignore", source / ".gitignore")
+    for args in (["init", "-q"], ["add", "-A"],
+                 ["-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                  "-c", "commit.gpgsign=false", "commit", "-qm", "surface"]):
+        subprocess.run(["git", *args], cwd=source, check=True, capture_output=True)
+    for name in DUMMIES:
+        (source / name).parent.mkdir(parents=True, exist_ok=True)
+        (source / name).write_text("DUMMY_NOT_A_SECRET=obviously-fake\n", encoding="utf-8")
+
+
+def package(source):
+    subprocess.run([sys.executable, str(source / "tools" / "package_plugin.py")],
+                   check=True, capture_output=True, timeout=60)
+    return source / "dist" / "plugin"
+
+
+def leaks(folder):
+    return [p.relative_to(folder).as_posix() for p in folder.rglob("*")
+            if p.is_file() and b"DUMMY_NOT_A_SECRET" in p.read_bytes()]
+
+
+def test_package_holds_only_tracked_surface_files(tmp_path):
+    make_checkout(tmp_path)
+    built = package(tmp_path)
+    assert not leaks(built)
+    (built / "stale.txt").write_text("old", encoding="utf-8")
+    built = package(tmp_path)
+    tracked = subprocess.run(["git", "ls-files"], cwd=tmp_path, check=True,
+                             capture_output=True, text=True).stdout.split()
+    expected = [n for n in tracked if n.startswith(tuple(s + "/" for s in SURFACE))
+                and n != ".claude-plugin/marketplace.json"]
+    assert relative([p for p in built.rglob("*") if p.is_file()], built) == sorted(
+        expected + ["xenia-root.txt"])
+    assert (built / "xenia-root.txt").read_text(encoding="utf-8").strip() \
+        == tmp_path.resolve().as_posix()
+
+
+def test_install_without_packaging_fails_and_copies_nothing(tmp_path):
+    if not shutil.which("claude"):
+        pytest.skip("NOT RUN: the claude CLI is not on PATH")
+    source, config, work = tmp_path / "src", tmp_path / "config", tmp_path / "work"
+    make_checkout(source)
+    config.mkdir()
+    work.mkdir()
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(config)}
+    for args in (["plugin", "marketplace", "add", str(source)],
+                 ["plugin", "install", "xenia@xenia-local"]):
+        done = subprocess.run([shutil.which("claude"), *args], env=env, cwd=work, timeout=90,
+                              stdin=subprocess.DEVNULL, capture_output=True,
+                              encoding="utf-8", errors="replace")
+    print("install without packaging:", done.returncode, ascii(done.stdout + done.stderr))
+    assert done.returncode != 0
+    assert not leaks(config)
+
+
 def test_install_from_local_marketplace(tmp_path):
     if not shutil.which("claude"):
         pytest.skip("NOT RUN: the claude CLI is not on PATH")
     source, config, work = tmp_path / "src", tmp_path / "config", tmp_path / "work"
-    for part in SURFACE:
-        shutil.copytree(REPO / part, source / part,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    make_checkout(source)
+    built = package(source)
     config.mkdir()
     work.mkdir()
     env = {**os.environ, "CLAUDE_CONFIG_DIR": str(config)}
@@ -181,7 +303,17 @@ def test_install_from_local_marketplace(tmp_path):
     records = load(config / "plugins" / "installed_plugins.json")["plugins"]["xenia@xenia-local"]
     installed = Path(records[0]["installPath"])
     assert config.resolve() in installed.resolve().parents, installed
-    for folder, pattern in ((".claude/agents", "*.md"), (".claude/commands", "*.md"),
+    assert all((source / name).is_file() for name in DUMMIES)
+    # Anywhere under the temporary config, not only the install path.
+    leaked = leaks(config)
+    listing = json.loads(claude(["plugin", "list", "--json"], env, work))
+    record = next(r for r in listing if r["id"] == "xenia@xenia-local")
+    print("leaked:", leaked, "\nplugin record:", json.dumps(record))
+    assert not leaked, "untracked files were copied: %s" % leaked
+    assert not any((installed / name).exists() for name in DUMMIES)
+    # A local-directory marketplace: the CLI reads the source folder, not the cache.
+    assert Path(record["readFromFolder"]).resolve() == built.resolve()
+    for folder,pattern in ((".claude/agents", "*.md"), (".claude/commands", "*.md"),
                             (".claude/skills", "SKILL.md")):
         expected = relative((source / folder).rglob(pattern), source)
         assert expected

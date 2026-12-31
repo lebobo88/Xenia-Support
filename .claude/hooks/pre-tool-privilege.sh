@@ -115,7 +115,7 @@ if [ "$is_capability_tool" -eq 1 ]; then
     { [ -n "$hydra_root" ] && [ -f "$mint_script" ]; } || emit_block 'MINT_MISSING' 'mint script not found'
 
     # Mint EXACTLY ONCE; identity reaches the mint only through its child env.
-    CLAUDE_HOOK_AGENT_NAME="$agent_slug" python3 "$mint_script" \
+    CLAUDE_HOOK_AGENT_NAME="$agent_slug" "${XENIA_PYTHON:-python3}" "$mint_script" \
         --tool-name "$mint_tool_name" --ticket-id "$HOOK_TICKET_ID" \
         >"$HOOK_TMP/token" 2>/dev/null
     mint_rc=$?

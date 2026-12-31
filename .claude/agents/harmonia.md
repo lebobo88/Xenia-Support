@@ -15,13 +15,6 @@ context:
 skills:
   - empathy-sentiment-modulation
   - policy-compliance-awareness
-hooks:
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Verify the de-escalated draft acknowledges the customer's actual situation in specific terms, contains no manipulation (no false urgency, guilt framing, fabricated scarcity, or language steering away from a justified escalation/refund/cancellation), and preserves the escape hatch and disclosure markers from the underlying draft. If not, return {decision: 'block', reason: '<violation>'}. Otherwise return {decision: 'allow'}."
-          model: haiku
-          timeout: 8
 ---
 
 # Harmonia — De-escalation & Tone

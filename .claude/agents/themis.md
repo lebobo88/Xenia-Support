@@ -20,13 +20,6 @@ skills:
   - kb-rag-citation
   - empathy-sentiment-modulation
   - support-kpi-monitoring
-hooks:
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Verify a verdict artifact was emitted for the artifact under review: rubric ids scored with dimension scores, pass/fail per rubric, and on fail an actionable critique. If not, return {decision: 'block', reason: 'no verdict emitted'}. Otherwise return {decision: 'allow'}."
-          model: haiku
-          timeout: 8
 ---
 
 # Themis — Quality & Fairness Review (INTERNAL JUDGE)
