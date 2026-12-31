@@ -17,10 +17,12 @@ for the KB owners. The squad files evidence; it does not edit the KB.
 
 ## Step 1 — Gather
 
+A bare head name (for example `echo`) is accepted during the transition when the pack is loaded from the checkout rather than as a plugin.
+
 Collect from the scope in `$ARGUMENTS`: gap notes in
 `hearth/output/kb-gaps/`, NO_ANSWER_SAFE_FALLBACK terminal states in
 `hearth/output/tickets/`, and freshness disqualifications. Dispatch
-`subagent_type: echo` if theme-level customer-phrasing aggregation is
+`subagent_type: xenia:echo` if theme-level customer-phrasing aggregation is
 needed.
 
 ## Step 2 — Dedup and rank

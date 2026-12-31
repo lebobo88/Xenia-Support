@@ -92,7 +92,7 @@ Tier changes are recorded with reasons.
 
 1. **Layer 1** — constitution in every agent's context + per-agent rules.
 2. **Layer 2** — Themis verdict + Eunomia clearance in the pipeline.
-3. **Layer 3** — repo hooks (`hooks.json` + `.claude/hooks/*.ps1`):
+3. **Layer 3** — repo hooks (`hooks/hooks.json` + `.claude/hooks/*.ps1`):
    PII/disclosure pre-write gate, ticket-privilege gate, telemetry stamp.
    PowerShell on Windows deployments; POSIX `.sh` equivalents shipped at
    `.claude/hooks/*.sh` — select per platform; a deployment runs the `.ps1`

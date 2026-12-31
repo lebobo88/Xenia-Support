@@ -164,8 +164,9 @@ gates:
     when: "pii.detected == true"
 
 invoke:
-  command_hint: "/support-ticket"
+  command_hint: "/xenia:support-ticket"
   fallback_commands:
+    - /support-ticket
     - /triage-queue
     - /escalate
     - /voc-report

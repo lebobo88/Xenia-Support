@@ -16,7 +16,7 @@
 #               none, a per-day fallback derived from the UTC date
 #     command = 'unknown': the hook input has no documented command field, so
 #               the ceiling is the default, 8
-#   XENIA_ROOT selects the pack root (default: two levels above this script).
+#   Pack root: HYDRA_XENIA_ROOT, then XENIA_ROOT, else this script's checkout.
 #
 #   Counter file schema (shared with .ps1 - identical JSON fields):
 #     hearth/progress/.budget-<run_id>.json
@@ -77,11 +77,7 @@ if ! try_read_hook_input; then
 fi
 
 # ---------- resolve root -------------------------------------------------------
-if [ -n "${XENIA_ROOT:-}" ]; then
-    root="$XENIA_ROOT"
-else
-    root=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd) || return 0
-fi
+root=$(xenia_root) || return 0
 
 # ---------- resolve run_id ----------------------------------------------------
 # Only filename-safe characters; everything else becomes an underscore.

@@ -7,9 +7,13 @@ tools:
   - Grep
   - Glob
   - mcp__hydra_gateway__xenia__xenia_output_write
-  - mcp__hydra_gateway__xenia_kb__xenia_kb_search
-  - mcp__hydra_gateway__xenia_kb__xenia_kb_get
-  - mcp__hydra_gateway__xenia_kb__xenia_kb_list
+  - mcp__plugin_hydra_hydra_gateway__xenia__xenia_output_write
+  - mcp__hydra_gateway__xenia_kb__xenia-kb_search
+  - mcp__plugin_hydra_hydra_gateway__xenia_kb__xenia-kb_search
+  - mcp__hydra_gateway__xenia_kb__xenia-kb_get
+  - mcp__plugin_hydra_hydra_gateway__xenia_kb__xenia-kb_get
+  - mcp__hydra_gateway__xenia_kb__xenia-kb_list
+  - mcp__plugin_hydra_hydra_gateway__xenia_kb__xenia-kb_list
 disallowedTools:
   - Bash
 maxTurns: 25

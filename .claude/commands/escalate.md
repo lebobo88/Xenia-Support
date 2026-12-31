@@ -35,7 +35,9 @@ themselves.
 
 ## Step 3 — Eunomia clearance
 
-Dispatch `subagent_type: eunomia` on the packet. PII is redacted to typed
+A bare head name (for example `eunomia`) is accepted during the transition when the pack is loaded from the checkout rather than as a plugin.
+
+Dispatch `subagent_type: xenia:eunomia` on the packet. PII is redacted to typed
 placeholders and `customer:<hash>` refs before the packet crosses any
 boundary. Blocked packet = fix and re-clear; Eunomia unavailable = the
 packet still does NOT ship unredacted — hold and surface.

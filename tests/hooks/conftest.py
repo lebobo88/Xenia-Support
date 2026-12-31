@@ -60,8 +60,11 @@ class Hook:
         mint_dir.mkdir(parents=True)
         (mint_dir / "mint_for_tool.py").write_text(STUB_MINT, encoding="utf-8")
         self.log = tmp_path / "stub.log"
+        # HYDRA_XENIA_ROOT outranks XENIA_ROOT: an operator's value would aim the
+        # hooks at the real hearth/.
         self.env = {k: v for k, v in os.environ.items()
-                    if not k.startswith("CLAUDE_HOOK_") and k != "HYDRA_OPERATOR_KEY"}
+                    if not k.startswith("CLAUDE_HOOK_")
+                    and k not in ("HYDRA_OPERATOR_KEY", "HYDRA_XENIA_ROOT")}
         self.env.update(XENIA_ROOT=self.xenia.as_posix(),
                         HYDRA_ROOT=(tmp_path / "hydra").as_posix(),
                         STUB_LOG=str(self.log))
@@ -95,7 +98,8 @@ class Stage:
         self.command = _command(flavour, stage)
         self.root = tmp_path / "xenia"
         self.root.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_HOOK_")}
+        self.env = {k: v for k, v in os.environ.items()
+                    if not k.startswith("CLAUDE_HOOK_") and k != "HYDRA_XENIA_ROOT"}
         self.env["XENIA_ROOT"] = self.root.as_posix()
 
     def run_raw(self, stdin, env=None):

@@ -6,14 +6,21 @@ tools:
   - Read
   - Write
   - mcp__hydra_gateway__xenia__xenia_output_write
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_create
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_get
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_list
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_comment
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_update_fields
+  - mcp__plugin_hydra_hydra_gateway__xenia__xenia_output_write
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_create
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_create
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_get
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_get
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_list
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_list
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_comment
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_comment
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_update_fields
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_update_fields
 disallowedTools:
   - Bash
   - mcp__hydra_gateway__eights__eights_memory_add
+  - mcp__plugin_hydra_hydra_gateway__eights__eights_memory_add
 maxTurns: 15
 context:
   - "hearth/specs/support-constitution.md"

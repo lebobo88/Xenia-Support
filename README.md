@@ -153,19 +153,50 @@ sequenceDiagram
 In degraded mode (no Hydra), the `HITL_REQUEST` prints an approval-request
 block and halts in-chat; the same `APPROVAL-*.yaml` artifact gates execution.
 
+## Install
+
+Xenia is a Claude Code plugin. The checkout is also a local marketplace
+(`xenia-local`), so from the directory that holds it:
+
+```
+claude plugin marketplace add ./Xenia
+claude plugin install xenia@xenia-local
+```
+
+Then set `HYDRA_XENIA_ROOT` to the Xenia checkout whose `hearth/` the hooks
+should use:
+
+```powershell
+[Environment]::SetEnvironmentVariable('HYDRA_XENIA_ROOT', 'C:\path\to\Xenia', 'User')
+```
+
+```bash
+export HYDRA_XENIA_ROOT=/path/to/Xenia
+```
+
+The hooks take the data root from `HYDRA_XENIA_ROOT`, then `XENIA_ROOT`, then
+the checkout that holds the scripts. An installed plugin runs from Claude Code's
+plugin cache, so without the variable its counters, `events.jsonl` and approvals
+stay in that copy. The plugin's hooks fire in every session where it is enabled;
+see [integrations/hooks.md](integrations/hooks.md#data-root).
+
 ## Two ways to run
 
-**Standalone** (any Claude Code-convention harness):
+**Standalone** (the installed plugin):
 
 ```
-/support-ticket "Customer says: my team lost dashboard access during our launch..."
-/triage-queue <queue export or pasted batch>
-/escalate TICKET-123
-/voc-report "last 30 days"
-/kb-gap-report "billing"
-/support-shadow <historical ticket log>     # crawl-phase, offline, dry-run
-/support-experiment <control-vs-variant spec>   # offline A/B variant comparison
+/xenia:support-ticket "Customer says: my team lost dashboard access during our launch..."
+/xenia:triage-queue <queue export or pasted batch>
+/xenia:escalate TICKET-123
+/xenia:voc-report "last 30 days"
+/xenia:kb-gap-report "billing"
+/xenia:support-shadow <historical ticket log>     # crawl-phase, offline, dry-run
+/xenia:support-experiment <control-vs-variant spec>   # offline A/B variant comparison
 ```
+
+A session opened in the checkout itself also offers the bare names
+(`/support-ticket`); the plugin's hooks are not active there unless the plugin is
+installed.
 
 **Orchestrated** (Hydra): the squad registers at
 `Hydra/squads/customer-support/` (entrypoint `claude-skill`), accepts
@@ -199,8 +230,9 @@ clearance gates down → fail closed to escalation. Details in
 
 **Cross-platform Layer-3 hooks:** `.ps1` scripts run on Windows harnesses;
 `.sh` equivalents (POSIX sh, no external deps beyond grep/sed/awk/date) run
-on Linux/macOS harnesses. A deployment activates one set or the other via
-`hooks.json` — never both. All four hooks ship in both flavours:
+on Linux/macOS harnesses. `hooks/hooks.json` registers each stage once and
+`.claude/hooks/run-hook.py` picks the set for the platform — never both. All
+four hooks ship in both flavours:
 `pre-response-redaction`, `pre-tool-privilege`, `post-output-sla-stamp`,
 `pre-dispatch-budget`.
 
@@ -211,7 +243,8 @@ Xenia/
 ├── README.md / AGENTS.md / CLAUDE.md / BRAND.md
 ├── heads.yaml                  # canonical head registry
 ├── squad.yaml                  # Hydra squad manifest
-├── hooks.json                  # hook registry
+├── .claude-plugin/             # plugin.json + local marketplace.json
+├── hooks/hooks.json            # hook registry
 ├── rubrics/                    # 6 judging rubrics (Themis + Hydra judge parity)
 ├── .claude/
 │   ├── agents/                 # 10 heads + soteria-crew/echo.md (11 agent files)
