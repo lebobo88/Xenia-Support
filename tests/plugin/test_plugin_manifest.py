@@ -282,7 +282,7 @@ def test_install_without_packaging_fails_and_copies_nothing(tmp_path):
         done = subprocess.run([shutil.which("claude"), *args], env=env, cwd=work, timeout=90,
                               stdin=subprocess.DEVNULL, capture_output=True,
                               encoding="utf-8", errors="replace")
-    print("install without packaging:", done.returncode, done.stdout, done.stderr)
+    print("install without packaging:", done.returncode, ascii(done.stdout + done.stderr))
     assert done.returncode != 0
     assert not leaks(config)
 

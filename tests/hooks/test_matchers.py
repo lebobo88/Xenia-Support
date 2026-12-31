@@ -37,6 +37,27 @@ def test_privilege_ignores_unrelated(name):
     assert not documented("privilege-matcher").search(name)
 
 
+def registered_privilege_matcher():
+    groups = json.loads((REPO / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    [matcher] = [g["matcher"] for g in groups["PreToolUse"]
+                 if "pre-tool-privilege" in g["hooks"][0]["command"]]
+    return re.compile(matcher)
+
+
+@pytest.mark.parametrize("name", [c["name"] for c in NAMES["positive"]] + [
+    "mcp__hydra_gateway__xenia_tickets__xenia-tickets_comment",
+    "mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_get"])
+def test_registered_privilege_matcher_selects_xenia_tickets(name):
+    assert registered_privilege_matcher().search(name)
+
+
+@pytest.mark.parametrize("name", [
+    "mcp__jira__get_ticket", "mcp__hydra_gateway__zendesk__ticket_update",
+    "mcp__evil__execute_approved", "Write", "Task"])
+def test_registered_privilege_matcher_ignores_other_tools(name):
+    assert not registered_privilege_matcher().search(name)
+
+
 @pytest.mark.parametrize("name", [
     "Write",
     "mcp__hydra_gateway__xenia__xenia_output_write",

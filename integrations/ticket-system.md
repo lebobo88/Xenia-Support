@@ -33,7 +33,7 @@ Provide an MCP server exposing the operations above with typed schemas
 preconditions, typed errors, side-effect declarations). Wire it into
 `squad.yaml`'s `tools:` entry (add `mcp_server: <name>`), and the agents'
 frontmatter allowlists. The hook's monetary regex and allow-list apply to
-any tool whose name matches `mcp__.*ticket.*` — name the server
+any tool whose name matches `mcp__.*xenia[-_]tickets__.*` — name the server
 accordingly.
 
 ## Degraded mode (no ticket system)
