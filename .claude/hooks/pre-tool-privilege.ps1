@@ -1,341 +1,126 @@
 # =============================================================================
 # pre-tool-privilege.ps1 - PreToolUse hook for Xenia (least-privilege + Article V)
 #
-# CONTRACT
-#   Triggered before any ticket-system bridge tool call (matcher mcp__.*ticket.*).
+# Mirrors pre-tool-privilege.sh. Input is the hook JSON on stdin (lib/hook_io).
 #
-#   Rules enforced:
-#     1. Caller allow-list: only iris, intake-router, soteria,
-#        retention-success, hermes, escalation-handoff.
-#     2. Monetary/irreversible actions require a valid unexpired approval
-#        artifact under hearth/approvals/ (Article V deny-by-default).
-#        Only hermes/escalation-handoff may carry monetary actions.
+#   0. Capability tools are matched by an exact (server, tool) table after one
+#      MCP prefix is stripped. Any other name containing a capability keyword
+#      is blocked.
+#   1. Caller allow-list. Identity is the stdin agent_type; none means block.
+#   2. Monetary/irreversible actions require hermes or escalation-handoff plus
+#      a valid unexpired approval under hearth/approvals/ (Article V).
+#   3. Capability tools (hermes/escalation-handoff only) get a freshly minted
+#      capability_token injected into updatedInput (WS-AUTH Phase 2).
 #
-#   WS-AUTH Phase 2: Trusted caller-capability mint + inject
-#   ---------------------------------------------------------
-#   For the exact Xenia ticket tools (send_response, execute_approved):
-#     a) Identity from CLAUDE_HOOK_AGENT_NAME ONLY. No CLAUDE_AGENT_NAME fallback.
-#     b) ticket_id from TOP-LEVEL JSON "ticket_id" field ONLY. No regex fallback.
-#     c) mint_for_tool.py called EXACTLY ONCE (single Start-Process).
-#        Non-zero exit or empty stdout -> BLOCK.
-#     d) Token parsed into PSCustomObject, asserted to be a JSON object.
-#        capability_token OVERWRITTEN with the trusted object (not a string).
-#     e) STDOUT = EXACTLY ONE JSON object (permissionDecision + updatedInput).
-#        ALL log/audit -> STDERR.
-#     f) Payload JSON parse failure -> BLOCK.
-#     g) Tool not in exact Xenia allow-list -> non-capability path (no mint).
-#
-#   Fix A: tool matching uses an EXACT allow-list of canonical xenia-tickets
-#     tool names (dot and mcp__ gateway forms).  A foreign tool whose name
-#     merely ends in send_response/execute_approved is NOT matched.
-#
-#   Fix 8: ALL log/audit lines use ONLY fixed codes.  No agent slug, no action
-#     word, no ticket_id, no filename, no reason, no mint exit code, no payload
-#     content.  Write-Audit emits a timestamp + fixed decision code ONLY.
-#
-#   Fix C: agent normalization is ToLower().Trim() (matches bash tr lower/trim).
-#     allow-list, exit codes, tool-match, and branch order are identical to .sh.
-#
-#   Environment variables consumed:
-#     CLAUDE_HOOK_AGENT_NAME  - calling agent slug (TRUSTED, set by framework)
-#     CLAUDE_HOOK_TOOL_INPUT  - JSON tool payload
-#     CLAUDE_HOOK_TOOL_NAME   - MCP tool name (set by Claude Code)
-#     XENIA_ROOT              - pack root (default: script-relative)
-#     HYDRA_ROOT              - Hydra repo root
-#     HYDRA_OPERATOR_KEY      - signing key (NEVER echoed)
-#
-#   Exit codes: 0 = allow   2 = block
-#   Idempotent: yes
+# Audit lines carry fixed codes only. Exit codes: 0 = allow, 2 = block.
 # =============================================================================
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# An unhandled error would exit 1, which does not block. Block instead.
+trap { [Console]::Error.WriteLine('WS-AUTH-HOOK: INTERNAL_ERROR'); exit 2 }
 
-# ---------------------------------------------------------------------------
-# Logging: ALL output -> STDERR.  STDOUT reserved for the one JSON response.
-# Fix 8: Write-Audit emits timestamp + decision code ONLY — no raw values.
-# ---------------------------------------------------------------------------
-
-function Write-Audit {
-    param([string]$Decision)
-    [Console]::Error.WriteLine(
-        "$(([datetime]::UtcNow).ToString('yyyy-MM-ddTHH:mm:ss.fffZ')) | decision=$Decision"
-    )
-}
-
-function Write-Log {
-    param([string]$Msg)
-    [Console]::Error.WriteLine("WS-AUTH-HOOK: $Msg")
-}
-
-# ---------------------------------------------------------------------------
-# Resolve roots
-# ---------------------------------------------------------------------------
+. (Join-Path $PSScriptRoot 'lib/hook_io.ps1')
 
 $root = $env:XENIA_ROOT
-if (-not $root) {
-    $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-}
-
+if (-not $root) { $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
 $hydraRoot = $env:HYDRA_ROOT
-if (-not $hydraRoot) {
-    $hydraRoot = Join-Path (Split-Path -Parent $root) 'Hydra'
+if (-not $hydraRoot) { $hydraRoot = Join-Path (Split-Path -Parent $root) 'Hydra' }
+
+Read-HookInput
+$agentSlug = $Hook.Identity
+$ticketId = $Hook.TicketId
+
+# ---------------------------------------------------------------------------
+# Capability matching: strip exactly ONE prefix, then exact (server, tool).
+# The gateway fragment mirrors Hydra tool_names.GATEWAY_PREFIX_FRAGMENT.
+# ---------------------------------------------------------------------------
+$toolNameLc = $Hook.ToolName.ToLowerInvariant()
+$gatewayPrefix = '^mcp__(?:plugin_[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*_)?hydra_gateway__'
+$via = $null
+$rest = ''
+if ($toolNameLc -cmatch $gatewayPrefix) {
+    $via = 'gateway'
+    $rest = $toolNameLc.Substring($Matches[0].Length)
+} elseif ($toolNameLc -cmatch '^mcp__') {
+    $via = 'direct'
+    $rest = $toolNameLc.Substring(5)
 }
 
-# ---------------------------------------------------------------------------
-# Resolve agent — CLAUDE_HOOK_AGENT_NAME ONLY, no fallback.
-# Fix C: ToLower().Trim() matches bash `tr '[:upper:]' '[:lower:]' | tr -d ' '`.
-# ---------------------------------------------------------------------------
-
-$agentSlug = ''
-if ($env:CLAUDE_HOOK_AGENT_NAME) {
-    $agentSlug = ([string]$env:CLAUDE_HOOK_AGENT_NAME).ToLower().Trim()
+$capabilityTable = @{
+    'gateway|xenia_tickets|xenia-tickets_send_response'    = 'send_response'
+    'gateway|xenia_tickets|xenia-tickets_execute_approved' = 'execute_approved'
+    'direct|xenia-tickets|send_response'                   = 'send_response'
+    'direct|xenia_tickets|send_response'                   = 'send_response'
+    'direct|xenia-tickets|execute_approved'                = 'execute_approved'
+    'direct|xenia_tickets|execute_approved'                = 'execute_approved'
 }
 
-# ---------------------------------------------------------------------------
-# Tool name
-# ---------------------------------------------------------------------------
-
-$toolName = ''
-if ($env:CLAUDE_HOOK_TOOL_NAME) { $toolName = [string]$env:CLAUDE_HOOK_TOOL_NAME }
-
-# ---------------------------------------------------------------------------
-# Fix A: exact allow-list for capability tools.
-#
-# Only the canonical xenia-tickets server forms are accepted.  A foreign tool
-# ending in send_response or execute_approved does NOT match.
-#
-# Canonical forms (all lowercased for comparison):
-#   xenia-tickets.send_response          (Claude Code native)
-#   xenia-tickets.execute_approved
-#   mcp__xenia-tickets__send_response    (Hydra gateway)
-#   mcp__xenia-tickets__execute_approved
-#   xenia_tickets.send_response          (underscore variant)
-#   xenia_tickets.execute_approved
-#   mcp__xenia_tickets__send_response
-#   mcp__xenia_tickets__execute_approved
-# ---------------------------------------------------------------------------
-
-$xeniaSendResponseTools = @(
-    'xenia-tickets.send_response',
-    'mcp__xenia-tickets__send_response',
-    'xenia_tickets.send_response',
-    'mcp__xenia_tickets__send_response'
-)
-$xeniaExecApprovedTools = @(
-    'xenia-tickets.execute_approved',
-    'mcp__xenia-tickets__execute_approved',
-    'xenia_tickets.execute_approved',
-    'mcp__xenia_tickets__execute_approved'
-)
-
-$toolNameLc = $toolName.ToLower()
-$isCapabilityTool = $false
 $mintToolName = $null
+$split = $rest.IndexOf('__')
+if ($via -and $split -gt 0) {
+    $key = "$via|$($rest.Substring(0, $split))|$($rest.Substring($split + 2))"
+    if ($capabilityTable.ContainsKey($key)) { $mintToolName = "xenia-tickets.$($capabilityTable[$key])" }
+}
+$isCapabilityTool = [bool]$mintToolName
 
-if ($xeniaSendResponseTools -contains $toolNameLc) {
-    $isCapabilityTool = $true
-    $mintToolName = 'xenia-tickets.send_response'
-} elseif ($xeniaExecApprovedTools -contains $toolNameLc) {
-    $isCapabilityTool = $true
-    $mintToolName = 'xenia-tickets.execute_approved'
+# Keyword guard.
+if (-not $isCapabilityTool -and ($toolNameLc.Contains('send_response') -or $toolNameLc.Contains('execute_approved'))) {
+    emit_block 'CAPABILITY_TOOL_NOT_IN_ALLOWLIST' 'unrecognised capability tool name'
 }
 
-# ---------------------------------------------------------------------------
-# Parse tool input JSON — fail closed on parse error for capability tools.
-# ---------------------------------------------------------------------------
+# Monetary detection (Rule 2) is done on decoded values by lib/hook_io.py.
+$isMonetary = $Hook.IsMonetary
 
-$payloadObj = $null
-$payloadText = ''
-if ($env:CLAUDE_HOOK_TOOL_INPUT) { $payloadText = [string]$env:CLAUDE_HOOK_TOOL_INPUT }
-
-if ($payloadText -and $payloadText.Trim() -ne '') {
-    try {
-        $payloadObj = $payloadText | ConvertFrom-Json -ErrorAction Stop
-    } catch {
-        $errType = $_.Exception.GetType().Name
-        if ($isCapabilityTool) {
-            Write-Log "PAYLOAD_PARSE_ERROR type=$errType"
-            Write-Audit -Decision 'BLOCK_PAYLOAD_PARSE_ERROR'
-            exit 2
-        }
-        Write-Log "PAYLOAD_PARSE_WARN type=$errType"
-        $payloadObj = $null
-    }
-}
-
-# ---------------------------------------------------------------------------
-# Extract ticket_id from TOP-LEVEL JSON field ONLY. No regex fallback.
-# ---------------------------------------------------------------------------
-
-$ticketId = $null
-if ($null -ne $payloadObj) {
-    $props = $payloadObj.PSObject.Properties
-    if ($props.Name -contains 'ticket_id') {
-        $raw = $payloadObj.ticket_id
-        if ($null -ne $raw -and ([string]$raw).Trim() -ne '') {
-            $ticketId = ([string]$raw).Trim()
-        }
-    }
-}
-
-# ---------------------------------------------------------------------------
-# Monetary pattern detection (Rule 2). Fix 8: $actionWord used internally
-# for approval matching only — never written to any log line.
-# ---------------------------------------------------------------------------
-
-$monetaryPattern = '(?i)\b(refund|credit|chargeback|plan[_ -]?change|upgrade|downgrade|cancel(lation)?|terminate|delete|deletion|purge|entitlement|comp(ensate|ensation))\b'
-$isMonetary = $payloadText -match $monetaryPattern
-$actionWord = if ($isMonetary) { $Matches[1].ToLower() } else { '' }
-
-# ---------------------------------------------------------------------------
 # Rule 1: caller allow-list.
-# Fix 8: no agent slug in log/audit. Fix C: same list as bash.
-# ---------------------------------------------------------------------------
+$allowedAgents = @('iris', 'intake-router', 'soteria', 'retention-success', 'hermes', 'escalation-handoff', 'plutus', 'billing-account')
+# IndexOf is ordinal; -ccontains is culture-aware and ignores e.g. U+00AD.
+if ([Array]::IndexOf($allowedAgents, $agentSlug) -lt 0) {
+    emit_block 'AGENT_NOT_ALLOWED' 'no verified caller identity on the allow-list'
+}
 
-$allowedAgents = @('iris', 'intake-router', 'soteria', 'retention-success', 'hermes', 'escalation-handoff')
-
-if (-not $agentSlug -or $agentSlug -notin $allowedAgents) {
-    Write-Log 'AGENT_NOT_ALLOWED'
-    Write-Audit -Decision 'BLOCK_AGENT_NOT_ALLOWED'
-    exit 2
+# Defense in depth, matching server.py.
+$responders = @('hermes', 'escalation-handoff')
+$isResponder = [Array]::IndexOf($responders, $agentSlug) -ge 0
+if ($isCapabilityTool -and -not $isResponder) {
+    emit_block 'CAPABILITY_NOT_PERMITTED' 'this caller may not use capability tools'
 }
 
 # ---------------------------------------------------------------------------
 # Rule 2: monetary / irreversible actions require Article V approval.
-# Fix 8: no agent slug, no action word, no filename, no reason in any log.
 # ---------------------------------------------------------------------------
-
 if ($isMonetary) {
-    if ($agentSlug -notin @('hermes', 'escalation-handoff')) {
-        Write-Log 'MONETARY_NOT_HERMES'
-        Write-Audit -Decision 'BLOCK_NOT_HERMES'
-        exit 2
+    if (-not $isResponder) {
+        emit_block 'NOT_HERMES' 'monetary action from a caller that may not carry it'
     }
 
     $approvalsDir = Join-Path $root 'hearth/approvals'
-    $valid = $false
-
-    if (Test-Path $approvalsDir) {
-        $files = Get-ChildItem -LiteralPath $approvalsDir -Filter 'APPROVAL-*.yaml' -ErrorAction SilentlyContinue
-        foreach ($f in $files) {
-            $txt = Get-Content -LiteralPath $f.FullName -Raw -ErrorAction SilentlyContinue
-            if (-not $txt) { continue }
-            if ($txt -notmatch '(?i)status:\s*approved') { continue }
-            if ($ticketId -and $txt -notmatch [regex]::Escape($ticketId)) { continue }
-            if ($txt -notmatch "(?i)action:\s*[`"']?$([regex]::Escape($actionWord))") {
-                if ($txt -notmatch '(?i)action:\s*[\"'']?(refund|credit|plan-change|cancellation|deletion)') { continue }
-            }
-            if ($txt -match '(?i)expires_at:\s*[\"'']?([0-9T:\.\-Z\+]+)') {
-                try {
-                    $exp = [datetime]::Parse($Matches[1], $null, [System.Globalization.DateTimeStyles]::AdjustToUniversal)
-                    if ($exp -lt [datetime]::UtcNow) { continue }
-                } catch { continue }
-            }
-            $valid = $true
-            Write-Audit -Decision 'ALLOW_APPROVED'
-            break
-        }
+    if (-not (Test-Approval -ApprovalsDir $approvalsDir -ToolInputJson $Hook.ToolInputJson)) {
+        emit_block 'NO_APPROVAL' 'no valid approval artifact'
     }
-
-    if (-not $valid) {
-        Write-Log 'NO_VALID_APPROVAL'
-        Write-Audit -Decision 'BLOCK_NO_APPROVAL'
-        exit 2
-    }
+    Write-Audit -Decision 'ALLOW_APPROVED'
 }
 
 # ---------------------------------------------------------------------------
 # WS-AUTH Phase 2: mint + inject capability_token
 # ---------------------------------------------------------------------------
-
 if ($isCapabilityTool) {
+    if (-not $ticketId) { emit_block 'NO_TICKET_ID' 'a top-level ticket_id string is required' }
 
-    # Top-level ticket_id required.
-    if (-not $ticketId) {
-        Write-Log 'TICKET_ID_ABSENT'
-        Write-Audit -Decision 'BLOCK_NO_TICKET_ID'
-        exit 2
-    }
+    $mintScript = Join-Path $hydraRoot 'mcp_servers/xenia_tickets/mint_for_tool.py'
+    if (-not (Test-Path -LiteralPath $mintScript)) { emit_block 'MINT_MISSING' 'mint script not found' }
 
-    # Locate mint_for_tool.py.
-    $mintScript = Join-Path $hydraRoot 'mcp_servers\xenia_tickets\mint_for_tool.py'
-    if (-not (Test-Path $mintScript)) {
-        Write-Log 'MINT_SCRIPT_MISSING'
-        Write-Audit -Decision 'BLOCK_MINT_MISSING'
-        exit 2
-    }
+    # Mint EXACTLY ONCE; identity reaches the mint only through its child env.
+    $mint = Invoke-HookProcess -FileName 'python' `
+        -Arguments @($mintScript, '--tool-name', $mintToolName, '--ticket-id', $ticketId) `
+        -ChildEnv @{ CLAUDE_HOOK_AGENT_NAME = $agentSlug }
+    $tokenJson = $mint.StdOut.Trim()
+    if ($mint.ExitCode -ne 0 -or -not $tokenJson) { emit_block 'MINT_FAILED' 'mint returned no token' }
 
-    # Mint EXACTLY ONCE via Start-Process with separated stdout/stderr temp files.
-    # Fix 8: mint stderr discarded — never relayed (could contain unexpected data).
-    $tmpOut = [System.IO.Path]::GetTempFileName()
-    $tmpErr = [System.IO.Path]::GetTempFileName()
-    $mintExitCode = -1
-    $mintTokenJson = ''
-
-    try {
-        $proc = Start-Process -FilePath 'python' `
-            -ArgumentList @($mintScript, '--tool-name', $mintToolName, '--ticket-id', $ticketId) `
-            -RedirectStandardOutput $tmpOut `
-            -RedirectStandardError  $tmpErr `
-            -NoNewWindow -Wait -PassThru
-
-        $mintExitCode = $proc.ExitCode
-
-        if (Test-Path $tmpOut) {
-            $mintTokenJson = [System.IO.File]::ReadAllText($tmpOut, [System.Text.Encoding]::UTF8).Trim()
-        }
-        # Fix 8: mint stderr NOT relayed.
-    } finally {
-        if (Test-Path $tmpOut) { Remove-Item -LiteralPath $tmpOut -Force -ErrorAction SilentlyContinue }
-        if (Test-Path $tmpErr) { Remove-Item -LiteralPath $tmpErr -Force -ErrorAction SilentlyContinue }
-    }
-
-    # Fix 8: no mintExitCode in log line.
-    if ($mintExitCode -ne 0 -or -not $mintTokenJson) {
-        Write-Log 'MINT_FAILED'
-        Write-Audit -Decision 'BLOCK_MINT_FAILED'
-        exit 2
-    }
-
-    # Fix 3: parse token JSON into PSCustomObject and assert it is a JSON object.
-    $tokenObj = $null
-    try {
-        $tokenObj = $mintTokenJson | ConvertFrom-Json -ErrorAction Stop
-    } catch {
-        $errType = $_.Exception.GetType().Name
-        Write-Log "TOKEN_PARSE_ERROR type=$errType"
-        Write-Audit -Decision 'BLOCK_TOKEN_PARSE_ERROR'
-        exit 2
-    }
-
-    if ($null -eq $tokenObj -or
-        ($tokenObj -isnot [System.Management.Automation.PSCustomObject] -and
-         $tokenObj -isnot [System.Collections.Hashtable])) {
-        Write-Log 'TOKEN_NOT_OBJECT'
-        Write-Audit -Decision 'BLOCK_TOKEN_NOT_OBJECT'
-        exit 2
-    }
-
-    # Build updatedInput — OVERWRITE any agent-supplied capability_token.
-    if ($null -eq $payloadObj) { $payloadObj = [PSCustomObject]@{} }
-    $payloadObj | Add-Member -NotePropertyName 'capability_token' -NotePropertyValue $tokenObj -Force
-
-    $response = [ordered]@{
-        permissionDecision = 'allow'
-        updatedInput       = $payloadObj
-    }
-
+    $updated = Merge-CapabilityToken -ToolInputJson $Hook.ToolInputJson -TokenJson $tokenJson
     Write-Audit -Decision 'ALLOW_CAP_INJECTED'
-
-    # STDOUT = EXACTLY ONE JSON object.
-    $response | ConvertTo-Json -Depth 20 -Compress
-    exit 0
+    emit_allow_updated $updated
 }
-
-# ---------------------------------------------------------------------------
-# Non-capability tools: plain allow (no stdout JSON).
-# ---------------------------------------------------------------------------
 
 Write-Audit -Decision $(if ($isMonetary) { 'ALLOW_MONETARY_APPROVED' } else { 'ALLOW_NON_MONETARY' })
 exit 0
