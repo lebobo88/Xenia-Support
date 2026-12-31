@@ -5,6 +5,7 @@ model: sonnet
 tools:
   - Read
   - mcp__hydra_gateway__xenia__xenia_output_write
+  - mcp__plugin_hydra_hydra_gateway__xenia__xenia_output_write
 disallowedTools:
   - Bash
 maxTurns: 20

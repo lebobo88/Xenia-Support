@@ -8,8 +8,8 @@
 #   events.jsonl (single-writer rule; TheEights watcher tails this file).
 #
 #   Input is the hook JSON on stdin (lib/hook_io): the path and body come from
-#   tool_input, the agent from agent_type (else 'unknown'). XENIA_ROOT selects
-#   the pack root (default: script-relative).
+#   tool_input, the agent from agent_type (else 'unknown'). Pack root:
+#   HYDRA_XENIA_ROOT, then XENIA_ROOT, else this script's checkout.
 #
 #   Event schema (consumed by TheEights xenia-bridge; keep stable):
 #     event_id   - monotonic, unique: x-<utc-ticks>-<4 random hex>
@@ -44,10 +44,7 @@ try {
     }
 
     # ---------- resolve root ---------------------------------------------------
-    $root = $env:XENIA_ROOT
-    if (-not $root) {
-        $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)  # .claude/hooks -> pack root
-    }
+    $root = Get-XeniaRoot
 
     # ---------- resolve agent + payload ----------------------------------------
     $agentSlug = $Hook.Identity

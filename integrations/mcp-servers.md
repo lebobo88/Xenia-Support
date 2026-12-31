@@ -15,10 +15,18 @@ entirely on the **Xenia** repo's working tree via `HYDRA_XENIA_ROOT`
 | `xenia-kb` | `Hydra/mcp_servers/xenia_kb/server.py` | `HYDRA_XENIA_ROOT` | `hearth/kb/*.md` + `.kb-index.db` |
 | `xenia-tickets` | `Hydra/mcp_servers/xenia_tickets/server.py` | `HYDRA_XENIA_ROOT` | `hearth/tasks/TICKET-*.json` |
 
-Tool names surface natively as `xenia-kb.*` / `xenia-tickets.*` and, through
-the Hydra gateway, as `mcp__hydra_gateway__xenia_kb__*` /
-`mcp__hydra_gateway__xenia_tickets__*`. The `xenia-tickets` server name
-matches the `mcp__.*ticket.*` hook matcher (see [hooks.md](hooks.md)).
+Tool names surface natively as `xenia-kb.*` / `xenia-tickets.*`. Through the
+Hydra gateway Claude Code shows the dot as `_`, under one of two prefixes,
+depending on how the gateway is registered (Hydra `hydra_core/tool_names.py`):
+
+| Gateway registration | Example |
+|---|---|
+| direct | `mcp__hydra_gateway__xenia_kb__xenia-kb_search` |
+| by the Hydra plugin | `mcp__plugin_hydra_hydra_gateway__xenia_kb__xenia-kb_search` |
+
+An agent's `tools:` list names every gateway tool under both. The
+`xenia-tickets` server name matches the `mcp__.*ticket.*` hook matcher (see
+[hooks.md](hooks.md)).
 
 A third, thin server — `Hydra/mcp_servers/xenia/` — exposes pack metadata
 (`xenia.agent.list/get`, `xenia.skill.*`, `xenia.command.*`,

@@ -23,6 +23,18 @@ _hook_cleanup() {
 }
 trap _hook_cleanup EXIT
 
+# The pack root whose hearth/ the hooks use: HYDRA_XENIA_ROOT, then XENIA_ROOT,
+# then the checkout these scripts sit in (a plugin install's cache copy).
+xenia_root() {
+    if [ -n "${HYDRA_XENIA_ROOT:-}" ]; then
+        printf '%s' "$HYDRA_XENIA_ROOT"
+    elif [ -n "${XENIA_ROOT:-}" ]; then
+        printf '%s' "$XENIA_ROOT"
+    else
+        (cd "$_hook_lib/../../.." 2>/dev/null && pwd)
+    fi
+}
+
 iso_ts() { date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || printf 'UNKNOWN'; }
 audit() { printf '%s | decision=%s\n' "$(iso_ts)" "$1" >&2; }
 

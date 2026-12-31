@@ -6,7 +6,9 @@ tools:
   - Read
   - Grep
   - mcp__hydra_gateway__xenia__xenia_output_write
+  - mcp__plugin_hydra_hydra_gateway__xenia__xenia_output_write
   - mcp__hydra_gateway__eights__eights_memory_add
+  - mcp__plugin_hydra_hydra_gateway__eights__eights_memory_add
 disallowedTools:
   - Bash
 maxTurns: 20

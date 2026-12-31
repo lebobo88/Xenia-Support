@@ -3,14 +3,33 @@
 Xenia ships **four** hook stages, each in a Windows (`.ps1`) and POSIX
 (`.sh`) flavour. They are the constitution's Layer 3 — mechanical
 defense-in-depth that runs regardless of what the agents in context decided.
-They are registered in [`hooks.json`](../hooks.json).
+The `xenia` plugin registers them in [`hooks/hooks.json`](../hooks/hooks.json),
+one command per stage.
 
 > Platform rule: a deployment runs EITHER the `.ps1` set OR the `.sh` set,
-> never both. `hooks.json` lists `powershell -File ...` for every stage and
-> additionally `bash ...` for `pre-tool-privilege`; nothing makes a command
-> skip the other OS. The [launcher](#launcher) picks one script per platform.
-> The single-writer rule for `events.jsonl` (the SLA-stamp stage) applies per
-> active platform.
+> never both. Each stage is registered once and the [launcher](#launcher) picks
+> one script per platform. The single-writer rule for `events.jsonl` (the
+> SLA-stamp stage) applies per active platform.
+
+## Data root
+
+The hooks read and write `hearth/` (dispatch counters, `events.jsonl`,
+approvals) under the first of:
+
+1. `HYDRA_XENIA_ROOT`
+2. `XENIA_ROOT`
+3. the checkout that holds the scripts
+
+A plugin installed from the marketplace runs from Claude Code's plugin cache, so
+with neither variable set it writes inside that copy, which an update replaces.
+Set `HYDRA_XENIA_ROOT` to the real Xenia checkout. The privilege stage also
+looks for Hydra at `HYDRA_ROOT`, else in a `Hydra` directory beside the data
+root.
+
+The matchers are the plugin's, so they also fire in sessions unrelated to
+support work once the plugin is enabled: every `Task`/`Agent` dispatch counts
+against the budget, every `Write` is scanned for PII, and any `ticket` MCP tool
+needs an allow-listed caller.
 
 ## Stage summary
 
@@ -83,7 +102,7 @@ applied by this hook.
   mkdir failure) logs to stderr and exits 0. A counter outage must never
   block legitimate support work; the constitution + Stop-hook layers remain.
 
-Env: `XENIA_ROOT`.
+Env: `HYDRA_XENIA_ROOT`, `XENIA_ROOT` (see [Data root](#data-root)).
 
 ---
 
@@ -232,13 +251,10 @@ Consequences:
 Audit lines carry a UTC timestamp + fixed decision code only, never a slug,
 ticket id, action word, filename, or payload content.
 
-Env: `XENIA_ROOT`, `HYDRA_ROOT`, `HYDRA_OPERATOR_KEY` (read by the mint).
+Env: `HYDRA_XENIA_ROOT`, `XENIA_ROOT`, `HYDRA_ROOT`, `HYDRA_OPERATOR_KEY` (read
+by the mint).
 
 Tests: `python -m pytest tests/hooks -q -rs`.
-
-`hooks.json` still lists both a PowerShell and a Bash command for this stage.
-On a Windows host with Git Bash on `PATH`, both would run and mint. The
-launcher below removes this once part 2 registers it.
 
 ---
 
@@ -296,36 +312,22 @@ for byte, relays stdout and stderr, and propagates the exit code.
 An unknown stage exits 2. The launcher cannot cover a missing `python`: the
 hook command then fails without exit 2, which does not block.
 
-### Registration lines for part 2
+### Registration
 
-`hooks.json` is not changed yet. Part 2 registers one command per stage, with
-`${CLAUDE_PLUGIN_ROOT}` so that no machine path or working directory is assumed.
-
-Windows:
+`hooks/hooks.json` runs each stage as:
 
 ```text
-python "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-dispatch-budget
-python "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-response-redaction
-python "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-tool-privilege
-python "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" post-output-sla-stamp
+python "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" <stage>
 ```
 
-POSIX:
+`${CLAUDE_PLUGIN_ROOT}` keeps machine paths and the working directory out of the
+command. It calls `python`, so a POSIX host that only has `python3` needs a
+`python` on `PATH`; without one no stage runs and nothing blocks.
 
-```text
-python3 "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-dispatch-budget
-python3 "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-response-redaction
-python3 "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-tool-privilege
-python3 "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" post-output-sla-stamp
-```
+## Anchored matchers (not registered)
 
-Without `XENIA_ROOT`, the scripts use the pack root above their own location, so
-a plugin install writes `hearth/progress/` inside the installed plugin unless
-part 2 sets `XENIA_ROOT`.
-
-## Matchers for part 2
-
-Each block holds one anchored regular expression. `tests/hooks/test_matchers.py`
+`hooks/hooks.json` uses the shorter matchers in the stage summary. These are the
+stricter forms. Each block holds one anchored regular expression. `tests/hooks/test_matchers.py`
 reads them from here, so keep each marker directly above its block.
 
 The privilege matcher fires for every `xenia_tickets` tool on the accepted

@@ -22,8 +22,7 @@ trap { [Console]::Error.WriteLine('WS-AUTH-HOOK: INTERNAL_ERROR'); exit 2 }
 
 . (Join-Path $PSScriptRoot 'lib/hook_io.ps1')
 
-$root = $env:XENIA_ROOT
-if (-not $root) { $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
+$root = Get-XeniaRoot
 $hydraRoot = $env:HYDRA_ROOT
 if (-not $hydraRoot) { $hydraRoot = Join-Path (Split-Path -Parent $root) 'Hydra' }
 

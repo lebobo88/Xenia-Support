@@ -22,11 +22,7 @@ set -uo pipefail
 
 . "$(dirname "$0")/lib/hook_io.sh" || exit 2
 
-if [ -n "${XENIA_ROOT:-}" ]; then
-    root="$XENIA_ROOT"
-else
-    root=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd) || root=""
-fi
+root=$(xenia_root) || root=""
 if [ -n "${HYDRA_ROOT:-}" ]; then
     hydra_root="$HYDRA_ROOT"
 else
