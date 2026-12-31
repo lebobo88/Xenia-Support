@@ -2,15 +2,14 @@
 # post-output-sla-stamp.ps1 - PostToolUse hook for Xenia (telemetry single-writer)
 #
 # CONTRACT
-#   Triggered after any successful Write / xenia.output.write tool call that
+#   Triggered after any successful Write / xenia output_write tool call that
 #   targets hearth/output/**. Appends ONE event line to
 #   hearth/progress/events.jsonl. This hook is the ONLY writer of
 #   events.jsonl (single-writer rule; TheEights watcher tails this file).
 #
-#   Environment variables consumed:
-#     CLAUDE_HOOK_AGENT_NAME / CLAUDE_AGENT_NAME - calling agent slug
-#     CLAUDE_HOOK_TOOL_INPUT                     - JSON write payload
-#     XENIA_ROOT                                 - pack root (default: script-relative)
+#   Input is the hook JSON on stdin (lib/hook_io): the path and body come from
+#   tool_input, the agent from agent_type (else 'unknown'). XENIA_ROOT selects
+#   the pack root (default: script-relative).
 #
 #   Event schema (consumed by TheEights xenia-bridge; keep stable):
 #     event_id   - monotonic, unique: x-<utc-ticks>-<4 random hex>
@@ -22,22 +21,28 @@
 #     ticket_id  - parsed from path when present, else null
 #     path       - pack-relative output path
 #     sla_state  - ok | warn | breach | n/a (best-effort from body markers)
-#     tokens     - {in:<int>,out:<int>} | null  (CLAUDE_HOOK_TOKENS_IN/OUT)
-#     cost_usd   - <number> | null  (CLAUDE_HOOK_COST_USD explicit override,
-#                  or derived from tokens+tier via built-in rate table,
-#                  else null)
-#     model_tier - opus | sonnet | haiku | null  (CLAUDE_HOOK_MODEL_TIER)
-#   The three cost fields are nullable-additive: absent env vars → null.
-#   The bridge ingests with or without them (no bridge change required).
+#     tokens     - {in:<int>,out:<int>} | null
+#     cost_usd   - <number> | null
+#     model_tier - opus | sonnet | haiku | null
+#   The hook input provides no token, cost or tier data, so the last three are
+#   always present and null.
 #
 #   Exit codes: always 0 (non-blocking telemetry; failures degrade silently
 #   to stderr so a telemetry outage can never block customer work).
+#   Stdout: nothing. Stderr: audit and warning lines.
 # =============================================================================
 
 Set-StrictMode -Version Latest
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = 'Stop'
 
 try {
+    . (Join-Path $PSScriptRoot 'lib/hook_io.ps1')
+
+    if (-not (Get-HookInput)) {
+        [Console]::Error.WriteLine('post-output-sla-stamp WARNING (non-blocking): hook input is not a usable JSON object')
+        exit 0
+    }
+
     # ---------- resolve root ---------------------------------------------------
     $root = $env:XENIA_ROOT
     if (-not $root) {
@@ -45,29 +50,21 @@ try {
     }
 
     # ---------- resolve agent + payload ----------------------------------------
-    $agentName = $env:CLAUDE_HOOK_AGENT_NAME
-    if (-not $agentName) { $agentName = $env:CLAUDE_AGENT_NAME }
-    if (-not $agentName) { $agentName = 'unknown' }
-    $agentSlug = $agentName.ToLower().Trim()
+    $agentSlug = $Hook.Identity
+    if (-not $agentSlug) { $agentSlug = 'unknown' }
 
-    $targetPath = ''
-    $body = ''
-    if ($env:CLAUDE_HOOK_TOOL_INPUT) {
-        try {
-            $inp = $env:CLAUDE_HOOK_TOOL_INPUT | ConvertFrom-Json -ErrorAction Stop
-            foreach ($p in @('file_path', 'path')) {
-                if ($inp.PSObject.Properties.Name -contains $p) { $targetPath = [string]$inp.$p; break }
-            }
-            foreach ($b in @('content', 'body', 'new_string')) {
-                if ($inp.PSObject.Properties.Name -contains $b) { $body = [string]$inp.$b; break }
-            }
-        } catch { }
+    $payload = Get-HookText -ToolInputJson $Hook.ToolInputJson
+    if ($null -eq $payload) {
+        [Console]::Error.WriteLine('post-output-sla-stamp WARNING (non-blocking): tool_input could not be read')
+        exit 0
     }
-
-    $normPath = $targetPath.Replace('\', '/')
+    $body = $payload.Body
+    $normPath = $payload.Path.Replace('\', '/')
 
     # Only stamp writes under hearth/output/ (the deliverable tree).
-    if ($normPath -notmatch '(?i)hearth/output/') { exit 0 }
+    if ($normPath -notmatch '(?i)hearth/output/.*') { exit 0 }
+    # Pack-relative from here on: parent directories must not reach any field.
+    $normPath = $Matches[0]
 
     # ---------- derive fields ---------------------------------------------------
     $phase = 'other'
@@ -110,54 +107,6 @@ try {
     if ($body -match '(?i)outcome:\s*delight') { $outcome = 'delight' }
     elseif ($body -match '(?i)terminal_state:\s*RESOLVED') { $outcome = 'resolved' }
 
-    # ---------- cost / token fields (prop_36000c5c: per-resolution cost) --------
-    # Built-in rate table (approx public list pricing per 1M tokens, USD).
-    # These are APPROXIMATE and are OVERRIDABLE via CLAUDE_HOOK_COST_USD.
-    # Update if Anthropic list prices change materially.
-    $rateTable = @{
-        'opus'    = @{ in = 15.0;  out = 75.0  }   # $15/$75 per 1M in/out
-        'sonnet'  = @{ in = 3.0;   out = 15.0  }   # $3/$15  per 1M in/out
-        'haiku'   = @{ in = 0.80;  out = 4.0   }   # $0.80/$4 per 1M in/out
-    }
-
-    # model_tier: opus | sonnet | haiku | null
-    $modelTier = $null
-    if ($env:CLAUDE_HOOK_MODEL_TIER) {
-        $t = $env:CLAUDE_HOOK_MODEL_TIER.ToLower().Trim()
-        if ($rateTable.ContainsKey($t)) { $modelTier = $t }
-    }
-
-    # tokens: {in, out} | null
-    $tokensField = $null
-    $tokensIn  = $null
-    $tokensOut = $null
-    if ($env:CLAUDE_HOOK_TOKENS_IN -and $env:CLAUDE_HOOK_TOKENS_OUT) {
-        $parsedIn  = 0; $parsedOut = 0
-        if ([int]::TryParse($env:CLAUDE_HOOK_TOKENS_IN,  [ref]$parsedIn) -and
-            [int]::TryParse($env:CLAUDE_HOOK_TOKENS_OUT, [ref]$parsedOut)) {
-            $tokensIn  = $parsedIn
-            $tokensOut = $parsedOut
-            $tokensField = [ordered]@{ 'in' = $tokensIn; 'out' = $tokensOut }
-        }
-    }
-
-    # cost_usd: explicit override wins; else derive from tokens+tier; else null
-    $costUsd = $null
-    if ($env:CLAUDE_HOOK_COST_USD) {
-        $parsedCost = 0.0
-        if ([double]::TryParse($env:CLAUDE_HOOK_COST_USD,
-                [System.Globalization.NumberStyles]::Any,
-                [System.Globalization.CultureInfo]::InvariantCulture,
-                [ref]$parsedCost)) {
-            $costUsd = [math]::Round($parsedCost, 9)
-        }
-    } elseif ($tokensIn -ne $null -and $tokensOut -ne $null -and $modelTier -ne $null) {
-        $rates = $rateTable[$modelTier]
-        $costUsd = [math]::Round(
-            ($tokensIn  / 1e6 * $rates.in) +
-            ($tokensOut / 1e6 * $rates.out), 9)
-    }
-
     # ---------- build + append event (single line, atomic append) ----------------
     $rand = -join ((48..57) + (97..102) | Get-Random -Count 4 | ForEach-Object { [char]$_ })
     $evt = [ordered]@{
@@ -173,9 +122,9 @@ try {
         outcome      = $outcome
         path         = $normPath
         sla_state    = $slaState
-        tokens       = $tokensField
-        cost_usd     = $costUsd
-        model_tier   = $modelTier
+        tokens       = $null
+        cost_usd     = $null
+        model_tier   = $null
     }
 
     $progressDir = Join-Path $root 'hearth/progress'
@@ -188,7 +137,7 @@ try {
     # for the TheEights watcher). AppendAllText with explicit no-BOM encoding.
     [System.IO.File]::AppendAllText($eventsFile, $line + "`n", (New-Object System.Text.UTF8Encoding($false)))
 
-    Write-Output "$($evt.ts) | agent=$agentSlug | event=$($evt.event_id) | kind=$kind | stamped"
+    [Console]::Error.WriteLine("$($evt.ts) | agent=$agentSlug | event=$($evt.event_id) | kind=$kind | stamped")
 } catch {
     [Console]::Error.WriteLine("post-output-sla-stamp WARNING (non-blocking): $_")
 }

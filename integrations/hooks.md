@@ -7,9 +7,10 @@ They are registered in [`hooks.json`](../hooks.json).
 
 > Platform rule: a deployment runs EITHER the `.ps1` set OR the `.sh` set,
 > never both. `hooks.json` lists `powershell -File ...` for every stage and
-> additionally `bash ...` for `pre-tool-privilege`; each command no-ops on
-> the wrong OS. The single-writer rule for `events.jsonl` (the SLA-stamp
-> stage) applies per active platform.
+> additionally `bash ...` for `pre-tool-privilege`; nothing makes a command
+> skip the other OS. The [launcher](#launcher) picks one script per platform.
+> The single-writer rule for `events.jsonl` (the SLA-stamp stage) applies per
+> active platform.
 
 ## Stage summary
 
@@ -39,20 +40,38 @@ flowchart TD
 
 ---
 
+## Stdin contract and decision output
+
+Every stage reads one JSON object from stdin through `lib/hook_io`
+(`tool_name`, `tool_input`, `session_id`, `hook_event_name`, `agent_type`).
+No stage takes its input from environment variables. Source:
+<https://code.claude.com/docs/en/hooks>.
+
+| Stage | Reads | Unusable stdin | stdout |
+|---|---|---|---|
+| `pre-dispatch-budget` | `session_id` | exit 0 | nothing |
+| `pre-response-redaction` | `tool_input` path and body, `agent_type` | exit 2 | nothing |
+| `pre-tool-privilege` | `tool_name`, `tool_input`, `agent_type` | exit 2 | decision JSON on a capability allow, else nothing |
+| `post-output-sla-stamp` | `tool_input` path and body, `agent_type` | exit 0, no event | nothing |
+
+A block is exit 2 with the reason on stderr. All audit lines go to stderr.
+
+---
+
 ## 1. pre-dispatch-budget (fail-open)
 
 Runtime per-run subagent-dispatch counter — a backstop against spin loops.
 Counter file: `hearth/progress/.budget-<run_id>.json` with fields
 `{run_id, command, ceiling, count, terminal, last_ts}`.
 
-Ceiling table (mirrors `loop-budget-control` SKILL.md):
+`run_id` is the stdin `session_id` with every character outside
+`[a-zA-Z0-9._-]` replaced by `_` (a per-UTC-day fallback if absent). The count
+therefore covers the whole session, not one slash-command run.
 
-| Command | Ceiling (dispatches) |
-|---|---|
-| `support-ticket` | 8 |
-| `triage-queue` | 25 |
-| `support-shadow` | 10 |
-| (default) | 8 |
+The ceiling is **8**, the default. The hook input has no documented `command`
+field, so `command` is recorded as `unknown`, and the `triage-queue` (25) and
+`support-shadow` (10) ceilings in the `loop-budget-control` skill are not
+applied by this hook.
 
 - **Absorbing terminal state**: once the counter carries `terminal: true`,
   every further dispatch for that `run_id` is blocked (exit 2) regardless of
@@ -64,15 +83,19 @@ Ceiling table (mirrors `loop-budget-control` SKILL.md):
   mkdir failure) logs to stderr and exits 0. A counter outage must never
   block legitimate support work; the constitution + Stop-hook layers remain.
 
-Env: `CLAUDE_HOOK_RUN_ID` (else a per-UTC-day fallback), `CLAUDE_HOOK_COMMAND`
-(for the ceiling lookup), `XENIA_ROOT`.
+Env: `XENIA_ROOT`.
 
 ---
 
 ## 2. pre-response-redaction (fail-closed)
 
-PII + AI-disclosure gate on outbound writes. Parses `file_path`/`path` and
-`content`/`body`/`new_string` from `CLAUDE_HOOK_TOOL_INPUT`.
+PII + AI-disclosure gate on outbound writes. Takes `file_path`, else `path`, and
+`content`, else `body`, else `new_string`, from the stdin `tool_input`.
+
+**Fail-closed input**: unparseable or non-object stdin, a missing
+`tool_name`, a missing or empty `tool_input`, a path or body that is not a
+string or holds a NUL, and any internal error all exit 2. A readable
+`tool_input` with no body key is allowed.
 
 - **PII scan** (email, SSN, payment card with 13–16-digit length check,
   phone, API-key/credential patterns). A real finding **blocks** (exit 2)
@@ -85,9 +108,8 @@ PII + AI-disclosure gate on outbound writes. Parses `file_path`/`path` and
   `hearth/output/tickets/` or `escalations/`) must carry the
   `[AI-assisted response]` marker, else block (exit 2). (Article III.)
 
-Env: `CLAUDE_HOOK_AGENT_NAME` (fallback `CLAUDE_AGENT_NAME`),
-`CLAUDE_HOOK_TOOL_INPUT`. Emits one audit line to stdout; refusal reason to
-stderr on block.
+The audit line (with the stdin `agent_type`, else `unknown`, and the target
+path) and the refusal reason go to stderr. Nothing goes to stdout.
 
 ---
 
@@ -160,6 +182,21 @@ forms (`xenia-tickets.send_response` and the like) are no longer accepted:
 Claude Code presents MCP tools as `mcp__<server>__<tool>`. Any other name
 containing `send_response` or `execute_approved` is blocked.
 
+| Prefix form | server | tool | mint tool name |
+|---|---|---|---|
+| gateway | `xenia_tickets` | `xenia-tickets_send_response` | `xenia-tickets.send_response` |
+| gateway | `xenia_tickets` | `xenia-tickets_execute_approved` | `xenia-tickets.execute_approved` |
+| direct | `xenia-tickets` or `xenia_tickets` | `send_response` | `xenia-tickets.send_response` |
+| direct | `xenia-tickets` or `xenia_tickets` | `execute_approved` | `xenia-tickets.execute_approved` |
+
+### Plutus (billing)
+
+`plutus` / `billing-account` is on the Rule 1 allow-list, so it may call
+non-capability ticket tools (`get`, `recommend`, `comment`). It may not use
+capability tools. Rule 2 also applies to it: a `recommend` or `comment` whose
+text names a monetary action (for example "eligible for a refund" or "apply a
+credit") is blocked, because only `hermes` / `escalation-handoff` may carry one.
+
 ### Identity gate
 
 Source: <https://code.claude.com/docs/en/hooks> (fetched 2026-12-29).
@@ -200,7 +237,8 @@ Env: `XENIA_ROOT`, `HYDRA_ROOT`, `HYDRA_OPERATOR_KEY` (read by the mint).
 Tests: `python -m pytest tests/hooks -q -rs`.
 
 `hooks.json` still lists both a PowerShell and a Bash command for this stage.
-On a Windows host with Git Bash on `PATH`, both would run and mint.
+On a Windows host with Git Bash on `PATH`, both would run and mint. The
+launcher below removes this once part 2 registers it.
 
 ---
 
@@ -233,19 +271,85 @@ cost_usd     <number> | null
 model_tier   opus | sonnet | haiku | null
 ```
 
-The three cost fields (`tokens`, `cost_usd`, `model_tier`) are
-nullable-additive: always present in the JSON, `null` when the harness does
-not expose the matching env vars (`CLAUDE_HOOK_TOKENS_IN/OUT`,
-`CLAUDE_HOOK_COST_USD`, `CLAUDE_HOOK_MODEL_TIER`).
+Input comes from the stdin JSON: path and body from `tool_input`, `agent` from
+the identity gate's `agent_type` (else `unknown`). Unreadable input appends
+nothing. The three cost fields (`tokens`, `cost_usd`, `model_tier`) stay in the
+schema for consumers, but the hook input provides no such data, so they are
+`null`. The former env-var overrides and rate table are removed; consumers of
+cost-per-resolution get no value from this stage.
+
+---
+
+## Launcher
+
+`.claude/hooks/run-hook.py`, invoked as `python .claude/hooks/run-hook.py <stage>`,
+where `<stage>` is one of the four script base names. It runs exactly one script:
+on Windows `<stage>.ps1` through `pwsh`, else `powershell` (with
+`-ExecutionPolicy Bypass`, because a refused script exits 1, which does not
+block); elsewhere `<stage>.sh` through `bash`, else `sh`. It forwards stdin byte
+for byte, relays stdout and stderr, and propagates the exit code.
+
+| Failure | `pre-tool-privilege`, `pre-response-redaction` | `pre-dispatch-budget`, `post-output-sla-stamp` |
+|---|---|---|
+| missing script or interpreter, or script killed | exit 2 | exit 0 |
+
+An unknown stage exits 2. The launcher cannot cover a missing `python`: the
+hook command then fails without exit 2, which does not block.
+
+### Registration lines for part 2
+
+`hooks.json` is not changed yet. Part 2 registers one command per stage, with
+`${CLAUDE_PLUGIN_ROOT}` so that no machine path or working directory is assumed.
+
+Windows:
+
+```text
+python "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-dispatch-budget
+python "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-response-redaction
+python "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-tool-privilege
+python "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" post-output-sla-stamp
+```
+
+POSIX:
+
+```text
+python3 "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-dispatch-budget
+python3 "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-response-redaction
+python3 "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" pre-tool-privilege
+python3 "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/run-hook.py" post-output-sla-stamp
+```
+
+Without `XENIA_ROOT`, the scripts use the pack root above their own location, so
+a plugin install writes `hearth/progress/` inside the installed plugin unless
+part 2 sets `XENIA_ROOT`.
+
+## Matchers for part 2
+
+Each block holds one anchored regular expression. `tests/hooks/test_matchers.py`
+reads them from here, so keep each marker directly above its block.
+
+The privilege matcher fires for every `xenia_tickets` tool on the accepted
+prefixes, and for any name containing a capability keyword, so that the keyword
+guard runs:
+
+<!-- privilege-matcher -->
+```text
+^mcp__(?:plugin_[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*_)?hydra_gateway__xenia_tickets__.+$|^mcp__xenia[-_]tickets__.+$|^.*(?:send_response|execute_approved).*$
+```
+
+The redaction matcher (also for the SLA stamp):
+
+<!-- redaction-matcher -->
+```text
+^Write$|^mcp__.*xenia.*output_write$
+```
 
 ---
 
 ## ps1 / sh parity
 
-Both flavours of every stage implement identical logic, exit codes, and audit
-formats. The POSIX scripts use only the POSIX baseline (`sh`, `grep`, `sed`,
-`date`, `printf`, `mkdir`, `awk` for arithmetic; `python3` is used only by
-`pre-tool-privilege` for JSON-safe parsing and the WS-AUTH mint envelope) —
-no `jq` dependency. The `pre-tool-privilege` pair carries the most explicit
-parity contract (`Fix A`/`Fix B`/`Fix C` comments) because it is the only
-stage that mints a signed security token.
+Both flavours of every stage implement the same checks and exit codes. All read
+stdin through `lib/hook_io`, so `python` is required on Windows and `python3`
+elsewhere. The POSIX scripts need `bash`, plus `grep`, `sed`, `tr`, `date`,
+`mkdir` and `awk`; there is no `jq` dependency. Audit and log lines go to
+stderr; only a privilege capability allow writes to stdout.
