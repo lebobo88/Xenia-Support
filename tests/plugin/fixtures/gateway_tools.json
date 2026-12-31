@@ -1,0 +1,29 @@
+{
+  "comment": "Gateway tool names as <server>__<tool>, without the mcp__hydra_gateway__ prefix. The gateway names a tool {server}__{backend tool name} (Hydra mcp_servers/hydra_gateway/server.py) and Claude Code presents each '.' as '_'. Backend tool names are the handler keys in Hydra mcp_servers/xenia/server.py, mcp_servers/xenia_kb/server.py and mcp_servers/xenia_tickets/server.py, and eights.memory.add / eights.memory.search in TheEights daemon/src/mcp/memory.ts. The xenia_tickets capability names match tests/hooks/fixtures/capability_names.json. Twin prefix: Hydra hydra_core/tool_names.py. Not checked against a live gateway tool list.",
+  "tools": [
+    "eights__eights_memory_add",
+    "eights__eights_memory_search",
+    "xenia__xenia_agent_get",
+    "xenia__xenia_agent_list",
+    "xenia__xenia_command_get",
+    "xenia__xenia_command_list",
+    "xenia__xenia_output_read",
+    "xenia__xenia_output_write",
+    "xenia__xenia_ping",
+    "xenia__xenia_skill_get",
+    "xenia__xenia_skill_list",
+    "xenia_kb__xenia-kb_get",
+    "xenia_kb__xenia-kb_list",
+    "xenia_kb__xenia-kb_ping",
+    "xenia_kb__xenia-kb_search",
+    "xenia_tickets__xenia-tickets_comment",
+    "xenia_tickets__xenia-tickets_create",
+    "xenia_tickets__xenia-tickets_execute_approved",
+    "xenia_tickets__xenia-tickets_get",
+    "xenia_tickets__xenia-tickets_list",
+    "xenia_tickets__xenia-tickets_ping",
+    "xenia_tickets__xenia-tickets_recommend",
+    "xenia_tickets__xenia-tickets_send_response",
+    "xenia_tickets__xenia-tickets_update_fields"
+  ]
+}

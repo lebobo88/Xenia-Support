@@ -24,7 +24,9 @@ confidence.
 
 ## Step 2 — Echo synthesis
 
-Dispatch `subagent_type: echo` with the scope. She returns the VoC brief
+A bare head name (for example `echo`) is accepted during the transition when the pack is loaded from the checkout rather than as a plugin.
+
+Dispatch `subagent_type: xenia:echo` with the scope. She returns the VoC brief
 per her schema: themes (count, trend, sentiment trajectory, redacted
 representative quote, kb_gap flag), escalation patterns, delight signals
 (from Soteria's `outcome:delight` tagging), recommendations.

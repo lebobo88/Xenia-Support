@@ -6,11 +6,17 @@ tools:
   - Read
   - Grep
   - mcp__hydra_gateway__xenia__xenia_output_write
-  - mcp__hydra_gateway__xenia_kb__xenia_kb_search
-  - mcp__hydra_gateway__xenia_kb__xenia_kb_get
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_get
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_comment
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_recommend
+  - mcp__plugin_hydra_hydra_gateway__xenia__xenia_output_write
+  - mcp__hydra_gateway__xenia_kb__xenia-kb_search
+  - mcp__plugin_hydra_hydra_gateway__xenia_kb__xenia-kb_search
+  - mcp__hydra_gateway__xenia_kb__xenia-kb_get
+  - mcp__plugin_hydra_hydra_gateway__xenia_kb__xenia-kb_get
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_get
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_get
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_comment
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_comment
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_recommend
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_recommend
 disallowedTools:
   - Bash
 maxTurns: 25

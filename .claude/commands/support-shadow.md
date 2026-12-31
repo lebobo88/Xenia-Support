@@ -46,7 +46,9 @@ resolution when the log contains it.
 
 ## Step 3 — Themis cohort scoring
 
-Dispatch `subagent_type: themis` over the cohort results to compute, per
+A bare head name (for example `themis`) is accepted during the transition when the pack is loaded from the checkout rather than as a plugin.
+
+Dispatch `subagent_type: xenia:themis` over the cohort results to compute, per
 intent class: grounding rate, hallucination rate (uncited or wrongly
 cited claims), false-deflection rate, escalation recall against
 must-escalate cases present in the cohort, and divergence from historical

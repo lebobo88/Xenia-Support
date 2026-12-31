@@ -116,11 +116,9 @@ The minted token payload (signed by `hydra_core.auth.capability.mint_capability`
 
 ## The hook: mint → inject (`pre-tool-privilege`)
 
-`hooks.json` wires `pre-tool-privilege.ps1` (Windows) and
-`pre-tool-privilege.sh` (POSIX) on the matcher `mcp__.*ticket.*`. Both
-scripts are byte-for-byte behavioural mirrors; a deployment runs one set per
-platform (never both — though `hooks.json` lists both command lines, each
-no-ops on the wrong OS).
+`hooks/hooks.json` registers the `pre-tool-privilege` stage once, on the matcher
+`mcp__.*ticket.*`; the launcher runs `pre-tool-privilege.ps1` (Windows) or
+`pre-tool-privilege.sh` (POSIX). Both scripts are behavioural mirrors.
 
 Stage flow inside the hook:
 

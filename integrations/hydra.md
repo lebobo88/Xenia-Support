@@ -232,7 +232,11 @@ both modes (constitution Article V).
 `HYDRA_XENIA_ROOT` (set to this repo's checkout; e.g.
 `${AIAPP_BASE}/Xenia`). Registered in
 `~/.hydra/backends.json`; tools surface as
-`mcp__hydra_gateway__xenia__*`. The server writes ONLY under
+`mcp__hydra_gateway__xenia__*`, or as
+`mcp__plugin_hydra_hydra_gateway__xenia__*` when the Hydra plugin registers the
+gateway (for example `..._xenia__xenia_output_write`). Agent `tools:` lists name
+both forms, for these tools and for `xenia_kb`, `xenia_tickets` and `eights`
+(see [mcp-servers.md](mcp-servers.md)). The server writes ONLY under
 `hearth/output/` — `events.jsonl` belongs to the stamp hook alone.
 
 The **data-plane** servers are separate: `xenia-kb` (RAG, 4 tools) and

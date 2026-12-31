@@ -14,8 +14,8 @@
 #   hearth/progress/events.jsonl.
 #
 #   Input is the hook JSON on stdin (lib/hook_io): the path and body come from
-#   tool_input, the agent from agent_type (else 'unknown'). XENIA_ROOT selects
-#   the pack root (default: two levels above this script).
+#   tool_input, the agent from agent_type (else 'unknown'). Pack root:
+#   HYDRA_XENIA_ROOT, then XENIA_ROOT, else this script's checkout.
 #
 #   Event schema (consumed by TheEights xenia-bridge; keep stable):
 #     event_id   - monotonic-ish: x-<epoch_nanoseconds>-<4 random hex>
@@ -67,11 +67,7 @@ try_read_hook_input || { warn 'hook input is not a usable JSON object'; exit 0; 
 read_hook_text || { warn 'tool_input could not be read'; exit 0; }
 
 # ---------- resolve root -------------------------------------------------------
-if [ -n "${XENIA_ROOT:-}" ]; then
-    root="$XENIA_ROOT"
-else
-    root=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd) || exit 0
-fi
+root=$(xenia_root) || exit 0
 
 agent_slug="${HOOK_IDENTITY:-unknown}"
 body="$HOOK_BODY"

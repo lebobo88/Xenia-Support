@@ -10,6 +10,14 @@
 #
 # Audit and log lines go to stderr only.
 
+# The pack root whose hearth/ the hooks use: HYDRA_XENIA_ROOT, then XENIA_ROOT,
+# then the checkout these scripts sit in (a plugin install's cache copy).
+function Get-XeniaRoot {
+    if ($env:HYDRA_XENIA_ROOT) { return $env:HYDRA_XENIA_ROOT }
+    if ($env:XENIA_ROOT) { return $env:XENIA_ROOT }
+    Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))  # lib -> pack root
+}
+
 function Write-Audit {
     param([string]$Decision)
     [Console]::Error.WriteLine(

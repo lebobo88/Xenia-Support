@@ -1,0 +1,24 @@
+{
+  "name": "xenia",
+  "version": "1.1.0",
+  "description": "Xenia customer-support crown: Hestia and nine heads plus Echo, /xenia: support commands, support skills and Layer-3 enforcement hooks.",
+  "author": {
+    "name": "lebobo88"
+  },
+  "agents": [
+    "./.claude/agents/asclepius.md",
+    "./.claude/agents/eunomia.md",
+    "./.claude/agents/harmonia.md",
+    "./.claude/agents/hermes.md",
+    "./.claude/agents/hestia.md",
+    "./.claude/agents/iris.md",
+    "./.claude/agents/metis.md",
+    "./.claude/agents/plutus.md",
+    "./.claude/agents/soteria.md",
+    "./.claude/agents/themis.md",
+    "./.claude/agents/soteria-crew/echo.md"
+  ],
+  "commands": "./.claude/commands/",
+  "skills": "./.claude/skills/",
+  "hooks": "./hooks/hooks.json"
+}

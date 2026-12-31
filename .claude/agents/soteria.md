@@ -6,11 +6,17 @@ tools:
   - Read
   - Agent
   - mcp__hydra_gateway__xenia__xenia_output_write
+  - mcp__plugin_hydra_hydra_gateway__xenia__xenia_output_write
   - mcp__hydra_gateway__eights__eights_memory_add
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_get
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_list
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_comment
-  - mcp__hydra_gateway__xenia_tickets__xenia_tickets_recommend
+  - mcp__plugin_hydra_hydra_gateway__eights__eights_memory_add
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_get
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_get
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_list
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_list
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_comment
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_comment
+  - mcp__hydra_gateway__xenia_tickets__xenia-tickets_recommend
+  - mcp__plugin_hydra_hydra_gateway__xenia_tickets__xenia-tickets_recommend
 disallowedTools:
   - Bash
 maxTurns: 25
@@ -100,8 +106,10 @@ surfaces not only failure patterns but what worked.
 
 ### 6. Echo dispatch
 
+A bare head name (for example `echo`) is accepted during the transition when the pack is loaded from the checkout rather than as a plugin.
+
 For `/voc-report` and periodic synthesis, dispatch
-`subagent_type: echo` with the timeframe/segment; she clusters, Soteria
+`subagent_type: xenia:echo` with the timeframe/segment; she clusters, Soteria
 signs the brief.
 
 ## Output contract

@@ -8,9 +8,13 @@ tools:
   - Grep
   - Agent
   - mcp__hydra_gateway__xenia__xenia_output_write
+  - mcp__plugin_hydra_hydra_gateway__xenia__xenia_output_write
   - mcp__hydra_gateway__xenia__xenia_output_read
+  - mcp__plugin_hydra_hydra_gateway__xenia__xenia_output_read
   - mcp__hydra_gateway__eights__eights_memory_search
+  - mcp__plugin_hydra_hydra_gateway__eights__eights_memory_search
   - mcp__hydra_gateway__eights__eights_memory_add
+  - mcp__plugin_hydra_hydra_gateway__eights__eights_memory_add
 disallowedTools:
   - Bash
 maxTurns: 40

@@ -11,7 +11,7 @@
 #               none, a per-day fallback derived from the UTC date
 #     command = 'unknown': the hook input has no documented command field, so
 #               the ceiling is the default, 8
-#   XENIA_ROOT selects the pack root (default: script-relative).
+#   Pack root: HYDRA_XENIA_ROOT, then XENIA_ROOT, else this script's checkout.
 #
 #   Counter file:
 #     hearth/progress/.budget-<run_id>.json
@@ -62,10 +62,7 @@ try {
 
     # ---------- resolve root -------------------------------------------------------
 
-    $root = $env:XENIA_ROOT
-    if (-not $root) {
-        $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    }
+    $root = Get-XeniaRoot
 
     # ---------- resolve run_id ----------------------------------------------------
 

@@ -1,0 +1,13 @@
+{
+  "name": "xenia-local",
+  "owner": {
+    "name": "lebobo88"
+  },
+  "plugins": [
+    {
+      "name": "xenia",
+      "source": "./",
+      "description": "Xenia customer-support crown, installed from this checkout."
+    }
+  ]
+}
