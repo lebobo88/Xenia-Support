@@ -74,6 +74,8 @@ function Invoke-HookProcess {
 }
 
 $HookPy = Join-Path $PSScriptRoot 'hook_io.py'
+# run-hook.py names the interpreter that works on this host.
+$HookPython = if ($env:XENIA_PYTHON) { $env:XENIA_PYTHON } else { 'python' }
 
 function Read-HookInput {
     if (-not (Get-HookInput)) { emit_block 'BAD_STDIN' 'hook input is not a usable JSON object' }
@@ -83,7 +85,7 @@ function Read-HookInput {
 function Get-HookInput {
     $buffer = New-Object System.IO.MemoryStream
     [Console]::OpenStandardInput().CopyTo($buffer)
-    $parsed = Invoke-HookProcess -FileName 'python' -Arguments @('-I', $HookPy, 'parse') -InputBytes $buffer.ToArray()
+    $parsed = Invoke-HookProcess -FileName $HookPython -Arguments @('-I', $HookPy, 'parse') -InputBytes $buffer.ToArray()
     if ($parsed.ExitCode -ne 0) { return $false }
     $f = $parsed.StdOut.Split([char]0)
     # ConvertFrom-Json rejects keys differing only in case; ToolInput is then null.
@@ -106,7 +108,7 @@ function Get-HookInput {
 function Get-HookText {
     param([string]$ToolInputJson)
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($ToolInputJson)
-    $read = Invoke-HookProcess -FileName 'python' -Arguments @('-I', $HookPy, 'text') -InputBytes $bytes
+    $read = Invoke-HookProcess -FileName $HookPython -Arguments @('-I', $HookPy, 'text') -InputBytes $bytes
     if ($read.ExitCode -ne 0) { return $null }
     $f = $read.StdOut.Split([char]0)
     [pscustomobject]@{ Path = $f[0]; Body = $f[1] }
@@ -116,7 +118,7 @@ function Get-HookText {
 function Test-Approval {
     param([string]$ApprovalsDir, [string]$ToolInputJson)
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($ToolInputJson)
-    $checked = Invoke-HookProcess -FileName 'python' -Arguments @('-I', $HookPy, 'approve', $ApprovalsDir) -InputBytes $bytes
+    $checked = Invoke-HookProcess -FileName $HookPython -Arguments @('-I', $HookPy, 'approve', $ApprovalsDir) -InputBytes $bytes
     $checked.ExitCode -eq 0
 }
 
@@ -124,7 +126,7 @@ function Test-Approval {
 function Merge-CapabilityToken {
     param([string]$ToolInputJson, [string]$TokenJson)
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($ToolInputJson + [char]0 + $TokenJson)
-    $merged = Invoke-HookProcess -FileName 'python' -Arguments @('-I', $HookPy, 'merge') -InputBytes $bytes
+    $merged = Invoke-HookProcess -FileName $HookPython -Arguments @('-I', $HookPy, 'merge') -InputBytes $bytes
     if ($merged.ExitCode -ne 0 -or -not $merged.StdOut) { emit_block 'MERGE_FAILED' 'could not inject the capability token' }
     $merged.StdOut
 }

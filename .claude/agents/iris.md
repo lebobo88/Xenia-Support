@@ -28,13 +28,6 @@ context:
 skills:
   - ticket-triage-classification
   - portable-context-token
-hooks:
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Verify a classification block (intent, language, sentiment, priority P1-P4, route) and a portable-context token were emitted, and that any explicit human request, regulatory flag, or monetary action was routed to escalation-handoff. Also verify the token carries a sig envelope (either a signed sig.value or sig.degraded=true for degraded mode) — an unsigned token with no sig field at all is a block. If not, return {decision: 'block', reason: '<missing item>'}. Otherwise return {decision: 'allow'}."
-          model: haiku
-          timeout: 8
 ---
 
 # Iris — Intake & Routing

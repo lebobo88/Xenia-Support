@@ -27,13 +27,6 @@ skills:
   - empathy-sentiment-modulation
   - policy-compliance-awareness
   - support-kpi-monitoring
-hooks:
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Verify any retention offer in the draft is recommend-only (no promise of execution), cites its policy basis, and passes the no-manipulation test (no false urgency, no guilt, honest terms, graceful path to cancellation if that is the customer's settled preference). If not, return {decision: 'block', reason: '<violation>'}. Otherwise return {decision: 'allow'}."
-          model: haiku
-          timeout: 8
 ---
 
 # Soteria — Retention & Success

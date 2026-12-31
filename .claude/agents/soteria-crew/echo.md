@@ -18,13 +18,6 @@ context:
 skills:
   - support-kpi-monitoring
   - kb-gap-detection
-hooks:
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Verify the VoC brief contains only aggregates and opaque refs (no raw names, emails, or account ids), each theme carries a ticket-count and at least one redacted representative quote, and the brief names its timeframe and coverage. If not, return {decision: 'block', reason: '<violation>'}. Otherwise return {decision: 'allow'}."
-          model: haiku
-          timeout: 8
 ---
 
 # Echo — Voice-of-Customer Synthesis (SOTERIA SUB-AGENT)

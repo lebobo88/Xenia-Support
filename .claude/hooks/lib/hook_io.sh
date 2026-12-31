@@ -55,7 +55,7 @@ read_hook_input() {
 
 # As read_hook_input, but returns 1 instead of blocking (fail-open hooks).
 try_read_hook_input() {
-    python3 -I "$_hook_lib/hook_io.py" parse >"$HOOK_TMP/fields" 2>/dev/null || return 1
+    "${XENIA_PYTHON:-python3}" -I "$_hook_lib/hook_io.py" parse >"$HOOK_TMP/fields" 2>/dev/null || return 1
     {
         IFS= read -r -d '' HOOK_TOOL_NAME &&
         IFS= read -r -d '' HOOK_SESSION_ID &&
@@ -70,7 +70,7 @@ try_read_hook_input() {
 # read_hook_text: sets HOOK_PATH and HOOK_BODY from HOOK_TOOL_INPUT, or returns 1.
 read_hook_text() {
     printf '%s' "$HOOK_TOOL_INPUT" \
-        | python3 -I "$_hook_lib/hook_io.py" text >"$HOOK_TMP/text" 2>/dev/null || return 1
+        | "${XENIA_PYTHON:-python3}" -I "$_hook_lib/hook_io.py" text >"$HOOK_TMP/text" 2>/dev/null || return 1
     {
         IFS= read -r -d '' HOOK_PATH &&
         IFS= read -r -d '' HOOK_BODY
@@ -80,11 +80,11 @@ read_hook_text() {
 # check_approval APPROVALS_DIR TOOL_INPUT_JSON. Matching lives in hook_io.py.
 # The directory is argv so that Git Bash converts it to a Windows path.
 check_approval() {
-    printf '%s' "$2" | python3 -I "$_hook_lib/hook_io.py" approve "$1" >/dev/null 2>&1
+    printf '%s' "$2" | "${XENIA_PYTHON:-python3}" -I "$_hook_lib/hook_io.py" approve "$1" >/dev/null 2>&1
 }
 
 # merge_capability_token TOOL_INPUT_JSON TOKEN_JSON -> updatedInput on stdout.
 # Data travels on stdin, never argv.
 merge_capability_token() {
-    printf '%s\0%s' "$1" "$2" | python3 -I "$_hook_lib/hook_io.py" merge 2>/dev/null
+    printf '%s\0%s' "$1" "$2" | "${XENIA_PYTHON:-python3}" -I "$_hook_lib/hook_io.py" merge 2>/dev/null
 }

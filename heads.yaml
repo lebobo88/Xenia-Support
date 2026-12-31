@@ -17,8 +17,8 @@ heads:
     tools:
       - xenia.output.write
       - xenia.output.read
-      - eights.memory.recall
-      - eights.memory.remember
+      - eights.memory.search
+      - eights.memory.add
       - telemetry-grep
 
   - mythic: Iris
@@ -98,7 +98,7 @@ heads:
       - xenia-tickets.comment
       - xenia-tickets.recommend
       - xenia.output.write
-      - eights.memory.remember
+      - eights.memory.add
 
   - mythic: Plutus
     slug: billing-account
@@ -136,7 +136,7 @@ heads:
       - xenia-tickets.recommend
       - xenia-tickets.execute_approved
       - xenia.output.write
-      - eights.memory.remember
+      - eights.memory.add
 
   - mythic: Themis
     slug: quality-review
@@ -164,7 +164,7 @@ heads:
       - tool-execution-standards
     tools:
       - xenia.output.write
-      - eights.memory.remember
+      - eights.memory.add
 
 sub_agents:
   - mythic: Echo
@@ -179,4 +179,4 @@ sub_agents:
       - kb-gap-detection
     tools:
       - xenia.output.write
-      - eights.memory.recall
+      - eights.memory.search
