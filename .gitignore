@@ -8,3 +8,5 @@ hearth/progress/.budget-*.json
 # Python bytecode (parity-oracle runs)
 __pycache__/
 *.pyc
+.harness/
+.hydra/
