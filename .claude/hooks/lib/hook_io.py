@@ -3,6 +3,7 @@
 parse   : hook stdin -> NUL-terminated UTF-8 fields, in this order:
           tool_name, session_id, hook_event_name, identity, tool_input, ticket_id,
           monetary ("1" or "0")
+text    : tool_input json -> NUL-terminated target path and body.
 merge   : "<tool_input json>NUL<token json>" -> deep copy of tool_input with only
           capability_token replaced.
 approve : argv[2] = approvals directory, stdin = tool_input json. Exit 0 only
@@ -98,6 +99,25 @@ def parse(raw):
     ]
     if not fields[0] or any("\0" in f for f in fields):
         raise ValueError("unusable field")
+    return "".join(f + "\0" for f in fields).encode("utf-8")
+
+
+def text(raw):
+    """tool_input json -> NUL-terminated target path and body.
+
+    The path is file_path, else path; the body is content, else body, else
+    new_string. An absent key yields "". An empty tool_input, a value that is
+    not a string, or an embedded NUL fails.
+    """
+    tool_input = _load_object(raw)
+    if not tool_input:
+        raise ValueError("empty tool_input")
+    fields = []
+    for keys in (("file_path", "path"), ("content", "body", "new_string")):
+        value = next((tool_input[k] for k in keys if k in tool_input), "")
+        if not isinstance(value, str) or "\0" in value:
+            raise ValueError("unreadable field")
+        fields.append(value)
     return "".join(f + "\0" for f in fields).encode("utf-8")
 
 
@@ -212,7 +232,7 @@ def approve(raw, approvals_dir):
 
 if __name__ == "__main__":
     try:
-        command = {"parse": parse, "merge": merge, "approve": approve}[sys.argv[1]]
+        command = {"parse": parse, "text": text, "merge": merge, "approve": approve}[sys.argv[1]]
         out = command(sys.stdin.buffer.read(), *sys.argv[2:])
     except Exception:  # fail closed; never echo payload content
         sys.exit(1)

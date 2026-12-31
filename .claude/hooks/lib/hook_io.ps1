@@ -68,10 +68,15 @@ function Invoke-HookProcess {
 $HookPy = Join-Path $PSScriptRoot 'hook_io.py'
 
 function Read-HookInput {
+    if (-not (Get-HookInput)) { emit_block 'BAD_STDIN' 'hook input is not a usable JSON object' }
+}
+
+# As Read-HookInput, but returns $false instead of blocking (fail-open hooks).
+function Get-HookInput {
     $buffer = New-Object System.IO.MemoryStream
     [Console]::OpenStandardInput().CopyTo($buffer)
     $parsed = Invoke-HookProcess -FileName 'python' -Arguments @('-I', $HookPy, 'parse') -InputBytes $buffer.ToArray()
-    if ($parsed.ExitCode -ne 0) { emit_block 'BAD_STDIN' 'hook input is not a usable JSON object' }
+    if ($parsed.ExitCode -ne 0) { return $false }
     $f = $parsed.StdOut.Split([char]0)
     # ConvertFrom-Json rejects keys differing only in case; ToolInput is then null.
     $inputObject = $null
@@ -86,6 +91,17 @@ function Read-HookInput {
         TicketId      = $f[5]
         IsMonetary    = $f[6] -cne '0'
     }
+    $true
+}
+
+# Target path and body from tool_input, or $null when they cannot be read.
+function Get-HookText {
+    param([string]$ToolInputJson)
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($ToolInputJson)
+    $read = Invoke-HookProcess -FileName 'python' -Arguments @('-I', $HookPy, 'text') -InputBytes $bytes
+    if ($read.ExitCode -ne 0) { return $null }
+    $f = $read.StdOut.Split([char]0)
+    [pscustomobject]@{ Path = $f[0]; Body = $f[1] }
 }
 
 # Approval matching lives in hook_io.py; any non-zero exit means not approved.

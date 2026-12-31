@@ -2,12 +2,11 @@
 # pre-response-redaction.ps1 - PreToolUse hook for Xenia (Layer 3 redaction)
 #
 # CONTRACT
-#   Triggered before any Write / xenia.output.write tool call.
+#   Triggered before any Write / xenia output_write tool call.
 #
-#   Environment variables consumed (injected by Claude Code / Hydra):
-#     CLAUDE_HOOK_AGENT_NAME   - slug of the calling agent (preferred)
-#     CLAUDE_AGENT_NAME        - fallback when the preferred var is absent
-#     CLAUDE_HOOK_TOOL_INPUT   - JSON object containing the write payload
+#   Input is the hook JSON on stdin (lib/hook_io). From tool_input it takes the
+#   target path (file_path, else path) and the body (content, else body, else
+#   new_string). The caller is the stdin agent_type, else 'unknown'.
 #
 #   Checks:
 #     1. PII scan of the outbound body (email, phone, SSN, payment card,
@@ -16,52 +15,42 @@
 #     2. Customer-facing bodies (under hearth/output/tickets or
 #        escalations) must carry the AI-disclosure marker.
 #
+#   Fail-closed: unparseable stdin, a tool_input that cannot be read, or any
+#   internal error blocks.
+#
 #   Exit codes:
 #     0 - allow the write to proceed
 #     2 - block the write (Claude Code hard-refusal; Hydra logs as GATE_BLOCK)
 #
-#   Stdout  : one audit line per invocation
-#   Stderr  : human-readable refusal reason when blocking (exit 2 only)
-#   Modules : none (no third-party dependencies)
-#   Idempotent: yes
+#   Stdout  : nothing
+#   Stderr  : audit line, and the refusal reason when blocking
 # =============================================================================
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# An unhandled error would exit 1, which does not block. Block instead.
+trap { [Console]::Error.WriteLine('pre-response-redaction: BLOCKED: internal error'); exit 2 }
 
-function Get-ISOTimestamp {
-    [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
-}
+. (Join-Path $PSScriptRoot 'lib/hook_io.ps1')
 
 function Write-AuditLine {
     param([string]$Agent, [string]$TargetPath, [string]$Decision)
-    Write-Output "$(Get-ISOTimestamp) | agent=$Agent | path=$TargetPath | decision=$Decision"
+    $ts = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+    [Console]::Error.WriteLine("$ts | agent=$Agent | path=$TargetPath | decision=$Decision")
 }
 
-# ---------- resolve calling agent --------------------------------------------
+# ---------- read the hook input (blocks on unparseable stdin) ------------------
 
-$agentName = $env:CLAUDE_HOOK_AGENT_NAME
-if (-not $agentName) { $agentName = $env:CLAUDE_AGENT_NAME }
-if (-not $agentName) { $agentName = 'unknown' }
-$agentSlug = $agentName.ToLower().Trim()
+Read-HookInput
+$agentSlug = $Hook.Identity
+if (-not $agentSlug) { $agentSlug = 'unknown' }
 
-# ---------- resolve payload from tool input JSON ------------------------------
-
-$targetPath = ''
-$body = ''
-if ($env:CLAUDE_HOOK_TOOL_INPUT) {
-    try {
-        $inp = $env:CLAUDE_HOOK_TOOL_INPUT | ConvertFrom-Json -ErrorAction Stop
-        foreach ($p in @('file_path', 'path')) {
-            if ($inp.PSObject.Properties.Name -contains $p) { $targetPath = [string]$inp.$p; break }
-        }
-        foreach ($b in @('content', 'body', 'new_string')) {
-            if ($inp.PSObject.Properties.Name -contains $b) { $body = [string]$inp.$b; break }
-        }
-    } catch {
-        [Console]::Error.WriteLine("pre-response-redaction WARNING: could not parse CLAUDE_HOOK_TOOL_INPUT - $_")
-    }
+$payload = Get-HookText -ToolInputJson $Hook.ToolInputJson
+if ($null -eq $payload) {
+    emit_block 'BAD_TOOL_INPUT' 'the write payload in tool_input could not be read'
 }
+$targetPath = $payload.Path
+$body = $payload.Body
 
 if (-not $body) {
     Write-AuditLine -Agent $agentSlug -TargetPath $targetPath -Decision 'ALLOW_NO_BODY'

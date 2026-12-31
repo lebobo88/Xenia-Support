@@ -86,9 +86,10 @@ The ceilings above are enforced at three independent layers:
 A `PreToolUse` hook (matcher `Task|Agent`) fires before every subagent dispatch.
 It maintains a per-run counter in `hearth/progress/.budget-<run_id>.json`
 (schema: `run_id`, `command`, `ceiling`, `count`, `terminal`, `last_ts`).
-The run ID is read from `CLAUDE_HOOK_RUN_ID`; when absent a per-UTC-day
-fallback key is used.  The command context is read from `CLAUDE_HOOK_COMMAND`
-and mapped to the ceiling table above; unknown commands default to 8.
+The run ID is the stdin `session_id` (a per-UTC-day fallback when absent), so
+the count covers the session.  The hook input has no documented command field,
+so the hook always applies the default ceiling of 8; the other ceilings in the
+table above are not enforced by this layer.
 
 On each dispatch the counter is incremented and persisted atomically
 (temp-file swap).  When `count >= ceiling` the hook exits 2 and emits an
