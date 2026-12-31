@@ -4,43 +4,37 @@
 # CONTRACT
 #   Triggered before any Task / Agent tool call (subagent dispatch).
 #   Implements a runtime per-run dispatch counter as defense-in-depth against
-#   spin loops (Layer 3 — backs the constitution + Stop-hook layers).
+#   spin loops (Layer 3 - backs the constitution + Stop-hook layers).
 #
-#   Environment variables consumed:
-#     CLAUDE_HOOK_RUN_ID      - run identifier (preferred); if absent a
-#                               per-day fallback is derived from the UTC date
-#     CLAUDE_HOOK_COMMAND     - command context (e.g. "support-ticket"); used
-#                               to look up the ceiling; defaults to 8
-#     XENIA_ROOT              - pack root (default: script-relative)
+#   Input is the hook JSON on stdin (lib/hook_io).
+#     run_id  = session_id, sanitised for use in a filename; if the input has
+#               none, a per-day fallback derived from the UTC date
+#     command = 'unknown': the hook input has no documented command field, so
+#               the ceiling is the default, 8
+#   XENIA_ROOT selects the pack root (default: script-relative).
 #
 #   Counter file:
 #     hearth/progress/.budget-<run_id>.json
 #     Schema: { "run_id": str, "command": str, "ceiling": int,
 #               "count": int, "terminal": bool, "last_ts": ISO-8601 }
 #
-#   Ceiling table (mirrors SKILL.md hard ceilings):
-#     support-ticket     8   subagent dispatches
-#     triage-queue      25   dispatches per pass
-#     support-shadow    10   dispatches per pass
-#     (default)          8
-#
 #   Absorbing-terminal-state rule:
 #     If the counter file carries "terminal": true, further dispatches for
 #     that run_id are blocked regardless of count vs ceiling.
 #
 #   Fail-open contract (defense-in-depth, not a hard gate):
-#     Any internal error (I/O failure, JSON parse error, unwritable dir, etc.)
+#     Any internal error (unparseable stdin, I/O failure, unwritable dir, etc.)
 #     is logged to stderr and the hook exits 0 (allow). A counter outage must
-#     never block legitimate support work — it only removes the mechanical
+#     never block legitimate support work - it only removes the mechanical
 #     backstop, leaving the constitution + Stop-hook layers in place.
 #
 #   Exit codes:
 #     0 - allow dispatch (or fail-open on internal error)
 #     2 - block dispatch: budget ceiling exceeded or run is in terminal state
 #
-#   Stdout  : one audit line per invocation
-#   Stderr  : human-readable block reason when exit 2; warning on internal error
-#   Idempotent: yes (file-level CAS via temp-write + Move-Item -Force)
+#   Stdout  : nothing
+#   Stderr  : audit line; block reason when exit 2; warning on internal error
+#   Idempotent: no (each allowed call increments the counter)
 # =============================================================================
 
 Set-StrictMode -Version Latest
@@ -52,21 +46,19 @@ function Get-ISOTimestamp {
 
 function Write-AuditLine {
     param([string]$RunId, [string]$Command, [string]$Decision)
-    Write-Output "$(Get-ISOTimestamp) | run_id=$RunId | command=$Command | decision=$Decision"
+    [Console]::Error.WriteLine("$(Get-ISOTimestamp) | run_id=$RunId | command=$Command | decision=$Decision")
 }
-
-# ---------- ceiling table ------------------------------------------------------
-
-$ceilingTable = @{
-    'support-ticket'  = 8
-    'triage-queue'    = 25
-    'support-shadow'  = 10
-}
-$defaultCeiling = 8
 
 # ---------- fail-open wrapper --------------------------------------------------
 
 try {
+
+    . (Join-Path $PSScriptRoot 'lib/hook_io.ps1')
+
+    if (-not (Get-HookInput)) {
+        [Console]::Error.WriteLine('pre-dispatch-budget WARNING (fail-open): hook input is not a usable JSON object')
+        exit 0
+    }
 
     # ---------- resolve root -------------------------------------------------------
 
@@ -77,32 +69,15 @@ try {
 
     # ---------- resolve run_id ----------------------------------------------------
 
-    $runId = $env:CLAUDE_HOOK_RUN_ID
-    if (-not $runId -or $runId.Trim() -eq '') {
-        # Per-day fallback: one shared budget token per UTC date when no run ID is
-        # injected. This prevents an entirely un-identified session from bypassing
-        # the counter entirely, while still isolating distinct calendar days.
+    # Only filename-safe characters; everything else becomes an underscore.
+    $runId = $Hook.SessionId -replace '[^a-zA-Z0-9._-]', '_'
+    if (-not $runId) {
+        # Per-day fallback: one shared budget token per UTC date.
         $runId = 'fallback-' + [datetime]::UtcNow.ToString('yyyy-MM-dd')
     }
-    $runId = $runId.Trim()
 
-    # Sanitise run_id so it is safe as a filename component (keep alphanumeric,
-    # hyphen, underscore, dot; replace everything else with underscore).
-    $safeRunId = $runId -replace '[^a-zA-Z0-9._-]', '_'
-
-    # ---------- resolve command / ceiling -----------------------------------------
-
-    $command = $env:CLAUDE_HOOK_COMMAND
-    if (-not $command -or $command.Trim() -eq '') { $command = 'unknown' }
-    $command = $command.Trim().ToLower()
-
-    $ceiling = $defaultCeiling
-    foreach ($key in $ceilingTable.Keys) {
-        if ($command -match [regex]::Escape($key)) {
-            $ceiling = $ceilingTable[$key]
-            break
-        }
-    }
+    $command = 'unknown'
+    $ceiling = 8
 
     # ---------- locate / create counter file --------------------------------------
 
@@ -111,7 +86,7 @@ try {
         New-Item -ItemType Directory -Force -Path $progressDir | Out-Null
     }
 
-    $budgetFile = Join-Path $progressDir ".budget-$safeRunId.json"
+    $budgetFile = Join-Path $progressDir ".budget-$runId.json"
 
     # ---------- read current state ------------------------------------------------
 
@@ -121,7 +96,7 @@ try {
             $raw = [System.IO.File]::ReadAllText($budgetFile, (New-Object System.Text.UTF8Encoding($false)))
             $state = $raw | ConvertFrom-Json -ErrorAction Stop
         } catch {
-            # Corrupt counter file — treat as fresh start (fail-open on read error).
+            # Corrupt counter file - treat as fresh start (fail-open on read error).
             [Console]::Error.WriteLine("pre-dispatch-budget WARNING: could not parse $budgetFile (treating as fresh) -- $_")
             $state = $null
         }

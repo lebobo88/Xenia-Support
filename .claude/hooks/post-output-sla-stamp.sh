@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # =============================================================================
 # post-output-sla-stamp.sh - PostToolUse hook for Xenia (telemetry single-writer)
 #
@@ -9,21 +9,13 @@
 #   of hearth/progress/events.jsonl.  Never run both simultaneously.
 #
 # CONTRACT
-#   Triggered after any successful Write / xenia.output.write tool call that
+#   Triggered after any successful Write / xenia output_write tool call that
 #   targets hearth/output/**. Appends ONE event line to
-#   hearth/progress/events.jsonl. This hook is the ONLY writer of
-#   events.jsonl for this platform (single-writer rule; TheEights watcher
-#   tails this file).
+#   hearth/progress/events.jsonl.
 #
-#   Environment variables consumed:
-#     CLAUDE_HOOK_AGENT_NAME / CLAUDE_AGENT_NAME - calling agent slug
-#     CLAUDE_HOOK_TOOL_INPUT                     - JSON write payload
-#     XENIA_ROOT                                 - pack root (default: two
-#                                                  levels above this script)
-#     CLAUDE_HOOK_TOKENS_IN  - integer token count in  (optional)
-#     CLAUDE_HOOK_TOKENS_OUT - integer token count out (optional)
-#     CLAUDE_HOOK_COST_USD   - explicit cost override in USD (optional)
-#     CLAUDE_HOOK_MODEL_TIER - opus | sonnet | haiku (optional)
+#   Input is the hook JSON on stdin (lib/hook_io): the path and body come from
+#   tool_input, the agent from agent_type (else 'unknown'). XENIA_ROOT selects
+#   the pack root (default: two levels above this script).
 #
 #   Event schema (consumed by TheEights xenia-bridge; keep stable):
 #     event_id   - monotonic-ish: x-<epoch_nanoseconds>-<4 random hex>
@@ -42,62 +34,60 @@
 #     tokens     - {"in":<int>,"out":<int>} | null
 #     cost_usd   - <number> | null
 #     model_tier - opus | sonnet | haiku | null
-#
-#   Rate table (approx public list pricing per 1M tokens, USD):
-#     opus:   $15.00 in / $75.00 out per 1M tokens
-#     sonnet: $3.00  in / $15.00 out per 1M tokens
-#     haiku:  $0.80  in / $4.00  out per 1M tokens
+#   The hook input provides no token, cost or tier data, so the last three are
+#   always present and null.
 #
 #   Exit codes: always 0 (non-blocking telemetry; failures degrade silently
 #   to stderr so a telemetry outage can never block customer work).
+#   Stdout: nothing. Stderr: audit and warning lines.
 #
-#   Dependencies: sh, date, printf, od or /dev/urandom, mkdir, cat (POSIX).
-#                 Uses awk for arithmetic (available everywhere).
+#   Dependencies: bash, python3, date, grep, sed, tr, od or awk, mkdir.
 # =============================================================================
 
-# Always exit 0 — wrap everything so failures degrade silently
-{
+# The library needs bash. Under another sh, hand over to bash or skip.
+if [ -z "${BASH_VERSION:-}" ]; then
+    command -v bash >/dev/null 2>&1 && exec bash "$0"
+    exit 0
+fi
+
+# Always exit 0, including when the library itself cannot start.
+trap 'exit 0' EXIT
+. "$(dirname "$0")/lib/hook_io.sh" || exit 0
+
+_stamp_exit() {
+    rm -f "$HOOK_TMP"/* 2>/dev/null
+    rmdir "$HOOK_TMP" 2>/dev/null
+    exit 0
+}
+trap _stamp_exit EXIT
+
+warn() { printf 'post-output-sla-stamp WARNING (non-blocking): %s\n' "$1" >&2; }
+
+try_read_hook_input || { warn 'hook input is not a usable JSON object'; exit 0; }
+read_hook_text || { warn 'tool_input could not be read'; exit 0; }
 
 # ---------- resolve root -------------------------------------------------------
 if [ -n "${XENIA_ROOT:-}" ]; then
     root="$XENIA_ROOT"
 else
-    script_dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
-    root=$(cd "$script_dir/../.." 2>/dev/null && pwd)
+    root=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd) || exit 0
 fi
 
-# ---------- resolve agent + payload --------------------------------------------
-agent_name="${CLAUDE_HOOK_AGENT_NAME:-}"
-if [ -z "$agent_name" ]; then agent_name="${CLAUDE_AGENT_NAME:-}"; fi
-if [ -z "$agent_name" ]; then agent_name="unknown"; fi
-agent_slug=$(printf '%s' "$agent_name" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
-
-target_path=""
-body=""
-if [ -n "${CLAUDE_HOOK_TOOL_INPUT:-}" ]; then
-    raw="$CLAUDE_HOOK_TOOL_INPUT"
-    for field in file_path path; do
-        val=$(printf '%s' "$raw" | grep -oE "\"${field}\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | sed 's/.*"[^"]*"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
-        if [ -n "$val" ]; then target_path="$val"; break; fi
-    done
-    for field in content body new_string; do
-        chk=$(printf '%s' "$raw" | grep -oE "\"${field}\"[[:space:]]*:[[:space:]]*\"" | head -1)
-        if [ -n "$chk" ]; then
-            body=$(printf '%s' "$raw" | sed -n "s/.*\"${field}\"[[:space:]]*:[[:space:]]*\"\(.*\)\".*/\1/p" | head -1)
-            body=$(printf '%s' "$body" | sed 's/\\n/\n/g; s/\\t/\t/g; s/\\"/"/g; s/\\\\/\\/g')
-            break
-        fi
-    done
-fi
-
-norm_path=$(printf '%s' "$target_path" | tr '\\' '/')
+agent_slug="${HOOK_IDENTITY:-unknown}"
+body="$HOOK_BODY"
+norm_path=$(printf '%s' "$HOOK_PATH" | tr '\\' '/')
 
 # Only stamp writes under hearth/output/
-printf '%s' "$norm_path" | grep -qiE 'hearth/output/' || { printf '%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%S.000Z') | agent=${agent_slug} | event=skipped | kind=skip | stamped" ; exit 0; }
+# Pack-relative from here on: parent directories must not reach any field.
+norm_path=$(printf '%s' "$norm_path" | grep -aoiE 'hearth/output/.*' | head -1)
+[ -n "$norm_path" ] || exit 0
 
 # ---------- derive fields ------------------------------------------------------
+# First match of an ERE in the body, case-insensitive.
+body_match() { printf '%s' "$body" | grep -aoiE "$1" | head -1; }
+
 phase="other"
-phase_match=$(printf '%s' "$norm_path" | grep -oiE 'hearth/output/(tickets|escalations|voc|quality|kb-gaps)/' | head -1 | sed 's|hearth/output/||' | tr '[:upper:]' '[:lower:]' | tr -d '/')
+phase_match=$(printf '%s' "$norm_path" | grep -aoiE 'hearth/output/(tickets|escalations|voc|quality|kb-gaps)/' | head -1 | tr '[:upper:]' '[:lower:]' | sed 's|hearth/output/||' | tr -d '/')
 if [ -n "$phase_match" ]; then
     case "$phase_match" in
         tickets|escalations|voc|quality|kb-gaps) phase="$phase_match" ;;
@@ -106,11 +96,11 @@ fi
 
 # ticket_id: prefer body field, fall back to path
 ticket_id="null"
-t=$(printf '%s' "$body" | grep -oiE 'ticket_id:[[:space:]]*[A-Za-z0-9_-]+' | head -1 | sed 's/ticket_id:[[:space:]]*//')
+t=$(body_match 'ticket_id:[[:space:]]*[A-Za-z0-9_-]+' | sed 's/^[^:]*:[[:space:]]*//')
 if [ -n "$t" ]; then
     ticket_id="\"$t\""
 else
-    t=$(printf '%s' "$norm_path" | grep -oiE '(TICKET[-_][A-Za-z0-9]+(-[0-9]{1,4})?|[A-Z]{2,5}-[0-9]{2,8})' | head -1)
+    t=$(printf '%s' "$norm_path" | grep -aoiE '(TICKET[-_][A-Za-z0-9]+(-[0-9]{1,4})?|[A-Z]{2,5}-[0-9]{2,8})' | head -1)
     if [ -n "$t" ]; then ticket_id="\"$t\""; fi
 fi
 
@@ -120,9 +110,9 @@ case "$phase" in
     escalations) kind="xenia.escalated" ;;
     voc)         kind="xenia.voc_report" ;;
     tickets)
-        if printf '%s' "$body" | grep -qiE 'terminal_state:[[:space:]]*RESOLVED'; then
+        if [ -n "$(body_match 'terminal_state:[[:space:]]*RESOLVED')" ]; then
             kind="xenia.ticket_resolved"
-        elif printf '%s' "$body" | grep -qiE 'terminal_state:[[:space:]]*ESCALATED_TO_HUMAN'; then
+        elif [ -n "$(body_match 'terminal_state:[[:space:]]*ESCALATED_TO_HUMAN')" ]; then
             kind="xenia.escalated"
         else
             kind="xenia.ticket_created"
@@ -132,93 +122,41 @@ esac
 
 # sla_state
 sla_state="n/a"
-sla_m=$(printf '%s' "$body" | grep -oiE 'sla[_-]?state:[[:space:]]*(ok|warn|breach)' | head -1 | grep -oiE '(ok|warn|breach)$' | tr '[:upper:]' '[:lower:]')
+sla_m=$(body_match 'sla[_-]?state:[[:space:]]*(ok|warn|breach)' | grep -oiE '(ok|warn|breach)$' | tr '[:upper:]' '[:lower:]')
 if [ -n "$sla_m" ]; then
     sla_state="$sla_m"
-elif printf '%s' "$body" | grep -qiE 'breached:[[:space:]]*true'; then
+elif [ -n "$(body_match 'breached:[[:space:]]*true')" ]; then
     sla_state="breach"
 fi
 
 # severity
 severity="unknown"
-sev_m=$(printf '%s' "$body" | grep -oiE 'priority:[[:space:]]*(P[1-4])' | head -1 | grep -oiE 'P[1-4]$' | tr '[:lower:]' '[:upper:]')
+sev_m=$(body_match 'priority:[[:space:]]*(P[1-4])' | grep -oiE 'P[1-4]$' | tr '[:lower:]' '[:upper:]')
 if [ -n "$sev_m" ]; then severity="$sev_m"; fi
 
 # category
 category="general"
-cat_m=$(printf '%s' "$body" | grep -oiE 'intent:[[:space:]]*[a-z-]+' | head -1 | sed 's/intent:[[:space:]]*//' | tr '[:upper:]' '[:lower:]')
+cat_m=$(body_match 'intent:[[:space:]]*[a-z-]+' | sed 's/^[^:]*:[[:space:]]*//' | tr '[:upper:]' '[:lower:]')
 if [ -n "$cat_m" ]; then category="$cat_m"; fi
 
-# customer_ref (opaque hash only — Article IV)
+# customer_ref (opaque hash only - Article IV)
 customer_ref="null"
-cref=$(printf '%s' "$body" | grep -oiE 'customer:[0-9a-f]{6,}' | head -1 | tr '[:upper:]' '[:lower:]')
+cref=$(body_match 'customer:[0-9a-f]{6,}' | tr '[:upper:]' '[:lower:]')
 if [ -n "$cref" ]; then customer_ref="\"$cref\""; fi
 
 # outcome
 outcome="null"
-if printf '%s' "$body" | grep -qiE 'outcome:[[:space:]]*delight'; then
+if [ -n "$(body_match 'outcome:[[:space:]]*delight')" ]; then
     outcome='"delight"'
-elif printf '%s' "$body" | grep -qiE 'terminal_state:[[:space:]]*RESOLVED'; then
+elif [ -n "$(body_match 'terminal_state:[[:space:]]*RESOLVED')" ]; then
     outcome='"resolved"'
-fi
-
-# ---------- cost / token fields ------------------------------------------------
-# Rate table per 1M tokens (USD): opus 15/75  sonnet 3/15  haiku 0.80/4
-model_tier="null"
-tier_raw="${CLAUDE_HOOK_MODEL_TIER:-}"
-if [ -n "$tier_raw" ]; then
-    tier_norm=$(printf '%s' "$tier_raw" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
-    case "$tier_norm" in
-        opus|sonnet|haiku) model_tier="\"$tier_norm\"";;
-    esac
-fi
-
-tokens_field="null"
-tokens_in_val=""
-tokens_out_val=""
-if [ -n "${CLAUDE_HOOK_TOKENS_IN:-}" ] && [ -n "${CLAUDE_HOOK_TOKENS_OUT:-}" ]; then
-    # Validate integers
-    ti=$(printf '%s' "$CLAUDE_HOOK_TOKENS_IN"  | grep -oE '^[0-9]+$')
-    to=$(printf '%s' "$CLAUDE_HOOK_TOKENS_OUT" | grep -oE '^[0-9]+$')
-    if [ -n "$ti" ] && [ -n "$to" ]; then
-        tokens_in_val="$ti"
-        tokens_out_val="$to"
-        tokens_field="{\"in\":${ti},\"out\":${to}}"
-    fi
-fi
-
-cost_usd="null"
-if [ -n "${CLAUDE_HOOK_COST_USD:-}" ]; then
-    # Accept decimal numbers; round to 9 decimal places via awk
-    parsed=$(printf '%s' "$CLAUDE_HOOK_COST_USD" | grep -oE '^[0-9]+(\.[0-9]+)?$')
-    if [ -n "$parsed" ]; then
-        cost_usd=$(awk -v v="$parsed" 'BEGIN{printf "%.9f", v+0}')
-        # Remove trailing zeros but keep at least one decimal place
-        cost_usd=$(printf '%s' "$cost_usd" | sed 's/0*$//' | sed 's/\.$/.0/')
-    fi
-elif [ -n "$tokens_in_val" ] && [ -n "$tokens_out_val" ] && [ "$model_tier" != "null" ]; then
-    # Derive from rate table
-    tier_plain=$(printf '%s' "$model_tier" | tr -d '"')
-    case "$tier_plain" in
-        opus)   rate_in="15.0";  rate_out="75.0"  ;;
-        sonnet) rate_in="3.0";   rate_out="15.0"  ;;
-        haiku)  rate_in="0.80";  rate_out="4.0"   ;;
-        *)      rate_in="";      rate_out=""       ;;
-    esac
-    if [ -n "$rate_in" ]; then
-        cost_usd=$(awk -v ti="$tokens_in_val" -v to="$tokens_out_val" \
-                       -v ri="$rate_in" -v ro="$rate_out" \
-                   'BEGIN{printf "%.9f", (ti/1000000*ri) + (to/1000000*ro)}')
-        cost_usd=$(printf '%s' "$cost_usd" | sed 's/0*$//' | sed 's/\.$/.0/')
-    fi
 fi
 
 # ---------- monotonic-ish event_id --------------------------------------------
 # date +%s%N gives epoch-nanoseconds on Linux; on macOS %N is literal.
-# Fall back to epoch + random 6-hex if %N not available.
 epoch_ns=$(date -u '+%s%N' 2>/dev/null)
 if printf '%s' "$epoch_ns" | grep -qE 'N$'; then
-    # macOS: %N not supported — use epoch seconds
+    # macOS: %N not supported - use epoch seconds
     epoch_ns=$(date -u '+%s')
 fi
 # 4 random hex chars
@@ -230,15 +168,15 @@ event_id="x-${epoch_ns}-${rand_hex}"
 
 ts=$(date -u '+%Y-%m-%dT%H:%M:%S.000Z' 2>/dev/null || date -u '+%Y-%m-%dT%H:%M:%SZ')
 
-# ---------- build JSON event line (no jq — hand-rolled) ----------------------
-# json_str: escape a plain string value for embedding in JSON
+# ---------- build JSON event line (no jq - hand-rolled) ----------------------
+# json_str: a plain string for embedding in JSON. Control characters become
+# spaces, so the event stays on one line.
 json_str() {
-    # Escape backslash, double-quote, then common control chars
-    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/	/\\t/g'
+    printf '%s' "$1" | LC_ALL=C tr '\000-\037' '[ *]' | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
 # Build the JSON object (fields in the same order as the .ps1)
-line=$(printf '{"event_id":"%s","ts":"%s","kind":"%s","agent":"%s","phase":"%s","ticket_id":%s,"severity":"%s","category":"%s","customer_ref":%s,"outcome":%s,"path":"%s","sla_state":"%s","tokens":%s,"cost_usd":%s,"model_tier":%s}' \
+line=$(printf '{"event_id":"%s","ts":"%s","kind":"%s","agent":"%s","phase":"%s","ticket_id":%s,"severity":"%s","category":"%s","customer_ref":%s,"outcome":%s,"path":"%s","sla_state":"%s","tokens":null,"cost_usd":null,"model_tier":null}' \
     "$(json_str "$event_id")" \
     "$(json_str "$ts")" \
     "$(json_str "$kind")" \
@@ -250,10 +188,7 @@ line=$(printf '{"event_id":"%s","ts":"%s","kind":"%s","agent":"%s","phase":"%s",
     "$customer_ref" \
     "$outcome" \
     "$(json_str "$norm_path")" \
-    "$(json_str "$sla_state")" \
-    "$tokens_field" \
-    "$cost_usd" \
-    "$model_tier")
+    "$(json_str "$sla_state")")
 
 # ---------- append to events.jsonl (BOM-less UTF-8) ---------------------------
 progress_dir="${root}/hearth/progress"
@@ -261,11 +196,9 @@ mkdir -p "$progress_dir" 2>/dev/null
 events_file="${progress_dir}/events.jsonl"
 
 # printf ensures no BOM; >> is atomic for short lines on POSIX filesystems
-printf '%s\n' "$line" >> "$events_file"
+printf '%s\n' "$line" >> "$events_file" || { warn 'could not append the event'; exit 0; }
 
 printf '%s | agent=%s | event=%s | kind=%s | stamped\n' \
-    "$ts" "$agent_slug" "$event_id" "$kind"
-
-} 2>/dev/null || printf 'post-output-sla-stamp WARNING (non-blocking): hook internal error\n' >&2
+    "$ts" "$agent_slug" "$event_id" "$kind" >&2
 
 exit 0

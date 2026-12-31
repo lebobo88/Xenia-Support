@@ -1,4 +1,4 @@
-"""Subprocess harness for the privilege hooks: real stdin JSON, stub mint."""
+"""Subprocess harness for the hooks: real stdin JSON, stub mint."""
 import json
 import os
 import shutil
@@ -37,7 +37,7 @@ def _find_powershell():
     return next((shutil.which(n) for n in names if n and shutil.which(n)), None)
 
 
-def _command(flavour):
+def _command(flavour, stage="pre-tool-privilege"):
     native = "ps1" if os.name == "nt" else "sh"
     exe = _find_powershell() if flavour == "ps1" else _find_bash()
     if not exe:
@@ -45,7 +45,7 @@ def _command(flavour):
         if flavour == native:
             pytest.fail(reason + " (native flavour must not skip)")
         pytest.skip(reason)
-    script = (HOOKS / ("pre-tool-privilege." + flavour)).as_posix()
+    script = (HOOKS / (stage + "." + flavour)).as_posix()
     if flavour == "ps1":
         return [exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
     return [exe, script]
@@ -86,3 +86,29 @@ class Hook:
 @pytest.fixture(params=["ps1", "sh"])
 def hook(request, tmp_path):
     return Hook(request.param, tmp_path)
+
+
+class Stage:
+    """One non-privilege hook with XENIA_ROOT in tmp_path."""
+
+    def __init__(self, stage, flavour, tmp_path):
+        self.command = _command(flavour, stage)
+        self.root = tmp_path / "xenia"
+        self.root.mkdir()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_HOOK_")}
+        self.env["XENIA_ROOT"] = self.root.as_posix()
+
+    def run_raw(self, stdin, env=None):
+        return subprocess.run(self.command, input=stdin.encode("utf-8"), capture_output=True,
+                              env={**self.env, **(env or {})}, timeout=60)
+
+    def run(self, tool, tool_input, env=None, **event):
+        return self.run_raw(json.dumps({
+            "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": tool,
+            "tool_input": tool_input, **event}), env)
+
+
+@pytest.fixture(params=["ps1", "sh"])
+def stage(request, tmp_path):
+    """The hook named by the test module's STAGE constant."""
+    return Stage(request.module.STAGE, request.param, tmp_path)

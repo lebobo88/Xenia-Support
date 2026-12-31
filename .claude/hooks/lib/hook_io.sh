@@ -38,8 +38,12 @@ emit_allow_updated() {
 }
 
 read_hook_input() {
-    python3 -I "$_hook_lib/hook_io.py" parse >"$HOOK_TMP/fields" 2>/dev/null \
-        || emit_block 'BAD_STDIN' 'hook input is not a usable JSON object'
+    try_read_hook_input || emit_block 'BAD_STDIN' 'hook input is not a usable JSON object'
+}
+
+# As read_hook_input, but returns 1 instead of blocking (fail-open hooks).
+try_read_hook_input() {
+    python3 -I "$_hook_lib/hook_io.py" parse >"$HOOK_TMP/fields" 2>/dev/null || return 1
     {
         IFS= read -r -d '' HOOK_TOOL_NAME &&
         IFS= read -r -d '' HOOK_SESSION_ID &&
@@ -48,7 +52,17 @@ read_hook_input() {
         IFS= read -r -d '' HOOK_TOOL_INPUT &&
         IFS= read -r -d '' HOOK_TICKET_ID &&
         IFS= read -r -d '' HOOK_MONETARY
-    } <"$HOOK_TMP/fields" || emit_block 'BAD_STDIN' 'hook input could not be read'
+    } <"$HOOK_TMP/fields" || return 1
+}
+
+# read_hook_text: sets HOOK_PATH and HOOK_BODY from HOOK_TOOL_INPUT, or returns 1.
+read_hook_text() {
+    printf '%s' "$HOOK_TOOL_INPUT" \
+        | python3 -I "$_hook_lib/hook_io.py" text >"$HOOK_TMP/text" 2>/dev/null || return 1
+    {
+        IFS= read -r -d '' HOOK_PATH &&
+        IFS= read -r -d '' HOOK_BODY
+    } <"$HOOK_TMP/text"
 }
 
 # check_approval APPROVALS_DIR TOOL_INPUT_JSON. Matching lives in hook_io.py.
